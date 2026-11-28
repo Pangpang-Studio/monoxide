@@ -100,3 +100,26 @@ fn test_encode_decode_large_coordinates() {
 
     assert_eq!(outlines, decoded, "Encode-decode test failed.");
 }
+
+#[test]
+fn implicit_close_keeps_last_on_curve_point() {
+    // Kurbo can close a stroked rectangle without repeating its start.
+    // Dropping the fourth point would turn it into a triangle in the font.
+    let mut square = QuadBezier::builder((0, 0));
+    square
+        .line_to((10, 0))
+        .line_to((10, 10))
+        .line_to((0, 10))
+        .close();
+
+    let glyph = decode(&encode(&[square.build()]).unwrap()).unwrap();
+    assert_eq!(
+        Vec::from_iter(glyph[0].iter()),
+        [
+            (true, (0, 0)),
+            (true, (10, 0)),
+            (true, (10, 10)),
+            (true, (0, 10))
+        ]
+    );
+}
