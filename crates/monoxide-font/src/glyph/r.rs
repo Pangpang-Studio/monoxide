@@ -36,7 +36,10 @@ pub fn r_cap(cx: &InputContext) -> Glyph {
             .stroked(stw)
     };
 
-    Glyph::builder().or_outlines(p_shape).outline(tail).build()
+    let mut outlines = Vec::with_capacity(3);
+    outlines.push(tail);
+    outlines.extend(p_shape.into_outlines());
+    Glyph::builder().or_outlines(outlines).build()
 }
 
 pub struct RShape {
