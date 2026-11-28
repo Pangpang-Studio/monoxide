@@ -37,7 +37,6 @@ pub fn q_cap(cx: &InputContext) -> Glyph {
         .back();
 
     Glyph::builder()
-        .outline(o_cap.stroked(stw))
-        .outline(tail.stroked(stw))
+        .or_outlines([o_cap.stroked(stw), tail.stroked(stw)])
         .build()
 }
