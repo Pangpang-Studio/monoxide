@@ -7,9 +7,8 @@ use anyhow::{Result, anyhow};
 use clap::Parser;
 use dioxus_devtools::subsecond;
 use flate2::{Compression, write::GzEncoder};
-use futures_util::StreamExt;
 use monoxide_script::ast::FontContext;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tracing::{debug, info};
 
 use crate::web::CompiledFont;
@@ -46,9 +45,7 @@ impl Playground {
 
 impl web::ServerCommand {
     async fn run(self, make_font: &mut impl FnMut() -> FontContext) -> Result<()> {
-        let (tx, rx) = tokio::sync::mpsc::channel::<()>(10);
-        let mut rx = std::pin::pin!(tokio_stream::wrappers::ReceiverStream::new(rx));
-
+        let (tx, mut rx) = mpsc::channel(10);
         let (render_tx, render_rx) = watch::channel(Arc::new(web::RenderedFontState::Nothing));
 
         // Establish the connection to the subsecond launcher.
@@ -64,7 +61,7 @@ impl web::ServerCommand {
 
         let _fut = tokio::spawn(self.start_web_server(render_rx));
 
-        while rx.next().await.is_some() {
+        while rx.recv().await.is_some() {
             info!("Re-evaluating playground");
             match CompiledFont::new(make_font) {
                 Ok(compiled) => {
