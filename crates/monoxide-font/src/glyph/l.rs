@@ -37,6 +37,30 @@ pub fn l_cap(cx: &InputContext) -> Glyph {
         .build()
 }
 
+pub fn cyrl_ghe(cx: &InputContext) -> Glyph {
+    let FontParamSettingsView {
+        sbl, sbr, stw, xh, ..
+    } = cx.settings().view();
+
+    let pipe = Rect::new((sbl, 0.), (sbl, xh)).aligned(Alignment::Left);
+    let bar = Rect::new((sbl, xh), (sbr, xh)).aligned(Alignment::Left);
+
+    Glyph::builder()
+        .or_outlines([pipe, bar].map(|it| it.stroked(stw).into_outline()))
+        .build()
+}
+
+pub fn cyrl_ghe_cap(cx: &InputContext) -> Glyph {
+    let cap = cx.settings().cap();
+    let xform = Affine2D::reflect((0., cap / 2.), (1., 0.));
+    let l = l_cap(cx);
+
+    Glyph::builder()
+        .outlines(l.outlines.clone().transformed(xform))
+        .advance(l.advance)
+        .build()
+}
+
 pub struct LShape {
     pub x_range: Range<f64>,
     pub y_range: Range<f64>,
