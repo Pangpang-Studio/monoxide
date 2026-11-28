@@ -97,6 +97,12 @@ fn eval_simple_glyph(
                 if prev_end == seg.end {
                     return false;
                 }
+                // If this segment's control point coincides with its starting
+                // point, it's degenerated to a straight line, so we align
+                // `.control` with `.end` to pass [`QuadSegment::is_line()`].
+                if prev_end == seg.control {
+                    seg.control = seg.end;
+                }
                 prev_end = seg.end;
                 true
             });
