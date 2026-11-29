@@ -107,3 +107,6 @@ impl FontDesign {
         self.glyphs.iter().map(move |(ch, g)| (*ch, g.at(&values)))
     }
 }
+
+#[cfg(test)]
+mod trace_tests;
