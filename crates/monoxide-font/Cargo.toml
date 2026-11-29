@@ -16,5 +16,8 @@ anyhow.workspace = true
 dioxus-devtools.workspace = true
 itertools.workspace = true
 kurbo.workspace = true
+linesweeper.workspace = true
+serde.workspace = true
+serde_json = "1"
 snapbox = { workspace = true }
 tokio.workspace = true

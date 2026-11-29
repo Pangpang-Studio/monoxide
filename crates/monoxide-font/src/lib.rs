@@ -22,9 +22,12 @@ impl InputContext {
 }
 
 pub fn make_font() -> FontContext {
-    let cx = InputContext {
-        settings: make_font_params(),
-    };
+    make_font_with_params(make_font_params())
+}
+
+/// Build the glyph definitions with the given design parameters.
+pub fn make_font_with_params(settings: FontParamSettings) -> FontContext {
+    let cx = InputContext { settings };
 
     let mut fcx = FontContext::new(cx.settings.clone());
 
