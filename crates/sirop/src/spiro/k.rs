@@ -1,7 +1,7 @@
-use crate::Point;
+use crate::{Point, SpiralScalar};
 
 #[derive(Default, Debug, Clone, Copy)]
-pub struct K(pub [f64; 4]);
+pub struct K<S = f64>(pub [S; 4]);
 
 impl K {
     /// Integrate polynomial spiral curve from -0.5 to 0.5.
@@ -121,34 +121,39 @@ impl K {
 
         (x * ds, y * ds)
     }
+}
 
+impl<S: SpiralScalar> K<S> {
     #[must_use]
-    pub fn bend(&self) -> f64 {
+    pub fn bend(&self) -> S {
         let [k0, k1, k2, k3] = self.0;
-        k0.abs() + (k1 / 2.).abs() + (k2 / 8.).abs() + (k3 / 48.).abs()
+        k0.abs() + (k1 / S::from(2.)).abs() + (k2 / S::from(8.)).abs() + (k3 / S::from(48.)).abs()
     }
 
     #[must_use]
-    pub fn theta(&self, s0: f64, s1: f64) -> f64 {
+    pub fn theta(&self, s0: S, s1: S) -> S {
         let [k0, k1, k2, k3] = self.0;
         let s = s0.midpoint(s1);
 
-        (k3 / 24.)
-            .mul_add(s, k2 / 6.)
-            .mul_add(s, k1 / 2.)
+        (k3 / S::from(24.))
+            .mul_add(s, k2 / S::from(6.))
+            .mul_add(s, k1 / S::from(2.))
             .mul_add(s, k0)
             * s
     }
 
     #[must_use]
-    pub fn divide(&self, s0: f64, s1: f64) -> Self {
+    pub fn divide(&self, s0: S, s1: S) -> Self {
         let [k0, k1, k2, k3] = self.0;
         let s = s0.midpoint(s1);
         let t = s1 - s0;
 
         Self([
-            t * (k3 / 6.).mul_add(s, k2 / 2.).mul_add(s, k1).mul_add(s, k0),
-            t * t * (k3 / 2.).mul_add(s, k2).mul_add(s, k1),
+            t * (k3 / S::from(6.))
+                .mul_add(s, k2 / S::from(2.))
+                .mul_add(s, k1)
+                .mul_add(s, k0),
+            t * t * (k3 / S::from(2.)).mul_add(s, k2).mul_add(s, k1),
             t * t * t * k3.mul_add(s, k2),
             t * t * t * t * k3,
         ])

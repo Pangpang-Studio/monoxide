@@ -2,22 +2,22 @@ mod arc;
 mod k;
 
 pub use self::arc::Arc;
-use self::k::K;
-use crate::{Error, Point, Result, bez::Ctx};
+pub(crate) use self::k::K;
+use crate::{Error, Point, Result, SpiralScalar, bez::Ctx};
 
 /// A spiro control point.
 #[derive(Default, Debug, Clone, Copy)]
-pub struct Cp {
-    pub pt: Point,
+pub struct Cp<S = f64> {
+    pub pt: Point<S>,
     pub ty: CpTy,
 }
 
-impl Cp {
-    const fn x(&self) -> f64 {
+impl<S: SpiralScalar> Cp<S> {
+    const fn x(&self) -> S {
         self.pt.0
     }
 
-    const fn y(&self) -> f64 {
+    const fn y(&self) -> S {
         self.pt.1
     }
 }
@@ -71,25 +71,25 @@ impl TryFrom<u8> for CpTy {
 
 /// A spiro [`Seg`]ment between two control points.
 #[derive(Default, Debug, Clone, Copy)]
-pub struct Seg {
-    cp: Cp,
+pub struct Seg<S = f64> {
+    cp: Cp<S>,
 
-    bend_th: f64,
-    ks: K,
-    ch: f64,
-    th: f64,
+    bend_th: S,
+    ks: K<S>,
+    ch: S,
+    th: S,
 }
 
-impl Seg {
-    const fn pt(&self) -> Point {
+impl<S: SpiralScalar> Seg<S> {
+    const fn pt(&self) -> Point<S> {
         self.cp.pt
     }
 
-    const fn x(&self) -> f64 {
+    const fn x(&self) -> S {
         self.cp.x()
     }
 
-    const fn y(&self) -> f64 {
+    const fn y(&self) -> S {
         self.cp.y()
     }
 
@@ -97,7 +97,7 @@ impl Seg {
         self.cp.ty
     }
 
-    fn ends_and_pderivs(&self, jinc: usize, ends: &mut Ends, derivs: &mut Derivs) {
+    fn ends_and_pderivs(&self, jinc: usize, ends: &mut Ends<S>, derivs: &mut Derivs<S>) {
         let recip_delta = 2e6_f64;
         let delta = recip_delta.recip();
         let mut try_ends = Ends::default();
@@ -106,11 +106,11 @@ impl Seg {
         #[allow(clippy::needless_range_loop)]
         for i in 0..jinc {
             let mut try_ks = self.ks;
-            try_ks.0[i] += delta;
+            try_ks.0[i] += S::from(delta);
             try_ks.ends(self.ch, &mut try_ends);
             for k in 0..2 {
                 for j in 0..4 {
-                    derivs[j][k][i] = recip_delta * (try_ends[k][j] - ends[k][j]);
+                    derivs[j][k][i] = S::from(recip_delta) * (try_ends[k][j] - ends[k][j]);
                 }
             }
         }
@@ -119,10 +119,10 @@ impl Seg {
 
 /// An ordered collection of spiro [`Seg`]ments.
 #[derive(Debug)]
-pub struct Segs(pub Vec<Seg>);
+pub struct Segs<S = f64>(pub Vec<Seg<S>>);
 
-impl Segs {
-    fn new(src: &[Cp]) -> Self {
+impl<S: SpiralScalar> Segs<S> {
+    fn new(src: &[Cp<S>]) -> Self {
         let n = src.len();
         let is_open = src[0].ty == CpTy::Open;
         let n_seg = n - usize::from(is_open);
@@ -143,7 +143,7 @@ impl Segs {
         let mut i_last = n_seg - 1;
         for i in 0..n_seg {
             r[i].bend_th = match r[i].ty() {
-                CpTy::Open | CpTy::EndOpen | CpTy::Corner => 0.,
+                CpTy::Open | CpTy::EndOpen | CpTy::Corner => S::from(0.),
                 _ => mod_tau(r[i].th - r[i_last].th),
             };
             i_last = i;
@@ -164,13 +164,13 @@ impl Segs {
         clippy::too_many_lines,
         clippy::similar_names
     )]
-    fn spiro(&mut self, n: usize, m: &mut [BandMat], perm: &mut [usize], v: &mut [f64]) -> f64 {
+    fn spiro(&mut self, n: usize, m: &mut [BandMat<S>], perm: &mut [usize], v: &mut [S]) -> S {
         let nmat = self.count(n);
         let s = &mut self.0;
         let is_cyclic = !matches!(s[0].ty(), CpTy::Open | CpTy::Corner);
 
         m.fill(BandMat::default());
-        v.fill(0.);
+        v.fill(S::from(0.));
 
         let mut i = 0;
         let mut j = 0;
@@ -288,7 +288,7 @@ impl Segs {
                 jk2r = (jj + 3) % nmat;
             }
 
-            let mut add_mat_line = |derivs: &[f64], x: f64, y: f64, jj: usize| {
+            let mut add_mat_line = |derivs: &[S], x: S, y: S, jj: usize| {
                 if jj == usize::MAX {
                     return;
                 }
@@ -305,14 +305,14 @@ impl Segs {
                 }
             };
 
-            add_mat_line(&derivs[0][0], th - ends[0][0], 1., jthl);
-            add_mat_line(&derivs[1][0], ends[0][1], -1., jk0l);
-            add_mat_line(&derivs[2][0], ends[0][2], -1., jk1l);
-            add_mat_line(&derivs[3][0], ends[0][3], -1., jk2l);
-            add_mat_line(&derivs[0][1], -ends[1][0], 1., jthr);
-            add_mat_line(&derivs[1][1], -ends[1][1], 1., jk0r);
-            add_mat_line(&derivs[2][1], -ends[1][2], 1., jk1r);
-            add_mat_line(&derivs[3][1], -ends[1][3], 1., jk2r);
+            add_mat_line(&derivs[0][0], th - ends[0][0], S::from(1.), jthl);
+            add_mat_line(&derivs[1][0], ends[0][1], -S::from(1.), jk0l);
+            add_mat_line(&derivs[2][0], ends[0][2], -S::from(1.), jk1l);
+            add_mat_line(&derivs[3][0], ends[0][3], -S::from(1.), jk2l);
+            add_mat_line(&derivs[0][1], -ends[1][0], S::from(1.), jthr);
+            add_mat_line(&derivs[1][1], -ends[1][1], S::from(1.), jk0r);
+            add_mat_line(&derivs[2][1], -ends[1][2], S::from(1.), jk1r);
+            add_mat_line(&derivs[3][1], -ends[1][3], S::from(1.), jk2r);
 
             if jthl != usize::MAX {
                 v[jthl] = mod_tau(v[jthl]);
@@ -339,7 +339,7 @@ impl Segs {
         BandMat::bandec11(m, n_invert, perm);
         BandMat::banbks11(m, n_invert, perm, v);
 
-        let mut norm = 0.;
+        let mut norm = S::from(0.);
         for i in 0..n {
             let ty0 = s[i].ty();
             let ty1 = s[i + 1].ty();
@@ -367,18 +367,18 @@ impl Segs {
         n_alloc = n_alloc.max(5);
 
         let mut m = vec![BandMat::default(); n_alloc];
-        let mut v = vec![0.; n_alloc];
+        let mut v = vec![S::from(0.); n_alloc];
         let mut perm = vec![0; n_alloc];
 
         for _ in 0..10 {
             let norm = self.spiro(n_seg, &mut m, &mut perm, &mut v);
-            if norm < 1e-12 {
+            if norm.lt(S::from(1e-12)) {
                 break;
             }
         }
     }
 
-    pub(crate) fn render_bez<C: Ctx>(&self, ctx: &mut C, n_seg: usize, delta: f64) {
+    pub(crate) fn render_bez<C: Ctx<S>>(&self, ctx: &mut C, n_seg: usize, delta: f64) {
         let s = &self.0;
         let n_seg = n_seg - usize::from(s[0].ty() == CpTy::Open);
 
@@ -390,7 +390,7 @@ impl Segs {
             }
 
             ctx.mark_knot(i);
-            Arc::new(s[i].ks, p0, p1).render_bez(ctx, delta);
+            Arc::new(s[i].ks, p0, p1).render_bez(ctx, S::from(delta));
         }
     }
 
@@ -403,7 +403,7 @@ impl Segs {
     /// # Errors
     ///
     /// Returns [`Error::NotEnoughCps`] if `cps` has fewer than 2 elements.
-    pub fn from_cps(cps: &mut [Cp], is_closed: bool) -> Result<Self> {
+    pub fn from_cps(cps: &mut [Cp<S>], is_closed: bool) -> Result<Self> {
         let n = cps.len();
         let [head, .., last] = cps else {
             return Err(Error::NotEnoughCps);
@@ -421,14 +421,14 @@ impl Segs {
 }
 
 #[derive(Default, Debug, Clone, Copy)]
-struct BandMat {
+struct BandMat<S = f64> {
     /// The band-diagonal matrix.
-    a: [f64; 11],
+    a: [S; 11],
     /// The lower part of band-diagonal decomposition.
-    al: [f64; 5],
+    al: [S; 5],
 }
 
-impl BandMat {
+impl<S: SpiralScalar> BandMat<S> {
     fn bandec11(m: &mut [Self], n: usize, perm: &mut [usize]) {
         // Pack top triangle to the LEFT.
         for (i, mi) in m[..5].iter_mut().enumerate() {
@@ -436,7 +436,7 @@ impl BandMat {
                 mi.a[j] = mi.a[j + 5 - i];
             }
             for it in &mut mi.a[i + 6..] {
-                *it = 0.;
+                *it = S::from(0.);
             }
         }
 
@@ -448,7 +448,7 @@ impl BandMat {
             l = if l < n { 1 + l } else { n };
 
             for (j, mj) in m[..l].iter().enumerate().skip(k + 1) {
-                if mj.a[0].abs() > pivot_val.abs() {
+                if pivot_val.abs().lt(mj.a[0].abs()) {
                     pivot_val = mj.a[0];
                     pivot = j;
                 }
@@ -457,23 +457,23 @@ impl BandMat {
             perm[k] = pivot;
             m.swap(k, pivot);
 
-            if pivot_val.abs() < 1e-12 {
-                pivot_val = 1e-12;
+            if pivot_val.abs().lt(S::from(1e-12)) {
+                pivot_val = S::from(1e-12);
             }
-            let pivot_scale = pivot_val.recip();
+            let pivot_scale = S::from(1.) / pivot_val;
             for i in (k + 1)..l {
                 let x = m[i].a[0] * pivot_scale;
                 m[k].al[i - k - 1] = x;
                 for j in 1..11 {
                     m[i].a[j - 1] = x.mul_add(-m[k].a[j], m[i].a[j]);
                 }
-                m[i].a[10] = 0.;
+                m[i].a[10] = S::from(0.);
             }
         }
     }
 
     #[allow(clippy::many_single_char_names)]
-    fn banbks11(m: &[Self], n: usize, perm: &[usize], v: &mut [f64]) {
+    fn banbks11(m: &[Self], n: usize, perm: &[usize], v: &mut [S]) {
         /* forward substitution */
         let mut l = 5;
         for k in 0..n {
@@ -498,37 +498,37 @@ impl BandMat {
     }
 }
 
-type Ends = [[f64; 4]; 2];
-type Derivs = [[[f64; 4]; 2]; 4];
+type Ends<S> = [[S; 4]; 2];
+type Derivs<S> = [[[S; 4]; 2]; 4];
 
-impl K {
-    fn ends(&self, seg_ch: f64, ends: &mut Ends) -> f64 {
+impl<S: SpiralScalar> K<S> {
+    fn ends(&self, seg_ch: S, ends: &mut Ends<S>) -> S {
         let [k0, k1, k2, k3] = self.0;
 
-        let (sx, sy) = self.integrate_spiro();
+        let (sx, sy) = S::spiral_chord(self.0);
         let ch = sx.hypot(sy);
         let th = sy.atan2(sx);
         let l = ch / seg_ch;
 
-        let th_even = k0 / 2. + k2 / 48.;
-        let th_odd = k1 / 8. + k3 / 384. - th;
+        let th_even = k0 / S::from(2.) + k2 / S::from(48.);
+        let th_odd = k1 / S::from(8.) + k3 / S::from(384.) - th;
         ends[0][0] = th_even - th_odd;
         ends[1][0] = th_even + th_odd;
 
-        let k0_even = l * (k0 + k2 / 8.);
-        let k0_odd = l * (k1 / 2. + k3 / 48.);
+        let k0_even = l * (k0 + k2 / S::from(8.));
+        let k0_odd = l * (k1 / S::from(2.) + k3 / S::from(48.));
         ends[0][1] = k0_even - k0_odd;
         ends[1][1] = k0_even + k0_odd;
 
         let l2 = l * l;
-        let k1_even = l2 * (k1 + k3 / 8.);
-        let k1_odd = l2 * k2 / 2.;
+        let k1_even = l2 * (k1 + k3 / S::from(8.));
+        let k1_odd = l2 * k2 / S::from(2.);
         ends[0][2] = k1_even - k1_odd;
         ends[1][2] = k1_even + k1_odd;
 
         let l3 = l2 * l;
         let k2_even = l3 * k2;
-        let k2_odd = l3 * k3 / 2.;
+        let k2_odd = l3 * k3 / S::from(2.);
         ends[0][3] = k2_even - k2_odd;
         ends[1][3] = k2_even + k2_odd;
 
@@ -536,9 +536,9 @@ impl K {
     }
 }
 
-fn mod_tau(th: f64) -> f64 {
+fn mod_tau<S: SpiralScalar>(th: S) -> S {
     use std::f64::consts::TAU;
 
-    let u = th / TAU;
-    TAU * (u - (u + 0.5).floor())
+    let u = th / S::from(TAU);
+    S::from(TAU) * (u - (u + S::from(0.5)).floor())
 }

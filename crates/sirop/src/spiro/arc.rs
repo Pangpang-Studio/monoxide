@@ -1,6 +1,6 @@
 use super::K as SpiroK;
 use crate::{
-    Point,
+    Point, SpiralScalar,
     bez::{self, Ctx, Strand},
 };
 
@@ -12,39 +12,39 @@ use crate::{
 /// $$
 #[cfg_attr(doc, katexit::katexit)]
 #[derive(Debug, Clone, Copy)]
-pub struct Arc {
-    pub p0: Point,
-    pub p1: Point,
+pub struct Arc<S = f64> {
+    pub p0: Point<S>,
+    pub p1: Point<S>,
 
-    rot: f64,
-    ks: SpiroK,
+    rot: S,
+    ks: SpiroK<S>,
 
-    pub derive_x0: f64,
-    pub derive_y0: f64,
-    pub derive_x1: f64,
-    pub derive_y1: f64,
+    pub derive_x0: S,
+    pub derive_y0: S,
+    pub derive_x1: S,
+    pub derive_y1: S,
 
-    pub len: f64,
-    pub bend: f64,
+    pub len: S,
+    pub bend: S,
 }
 
-impl Arc {
+impl<S: SpiralScalar> Arc<S> {
     #[allow(clippy::similar_names)]
     #[must_use]
-    pub fn new(ks: SpiroK, p0: Point, p1: Point) -> Self {
+    pub fn new(ks: SpiroK<S>, p0: Point<S>, p1: Point<S>) -> Self {
         let (x0, y0) = p0;
         let (x1, y1) = p1;
         let seg_ch = (x1 - x0).hypot(y1 - y0);
         let seg_th = (y1 - y0).atan2(x1 - x0);
 
-        let (sx, sy) = ks.integrate_spiro();
+        let (sx, sy) = S::spiral_chord(ks.0);
         let ch = sx.hypot(sy);
         let th = sy.atan2(sx);
         let arc_len = seg_ch / ch;
 
         let rot = seg_th - th;
-        let theta_left = rot + ks.theta(-0.5, -0.5);
-        let theta_right = rot + ks.theta(0.5, 0.5);
+        let theta_left = rot + ks.theta(-S::from(0.5), -S::from(0.5));
+        let theta_right = rot + ks.theta(S::from(0.5), S::from(0.5));
 
         Self {
             p0,
@@ -61,49 +61,49 @@ impl Arc {
     }
 
     #[must_use]
-    pub fn to_cubic(&self) -> bez::Strand {
+    pub fn to_cubic(&self) -> bez::Strand<S> {
         bez::Strand::Cubic {
             start: self.p0,
             c1: (
-                self.p0.0 + self.derive_x0 / 3.,
-                self.p0.1 + self.derive_y0 / 3.,
+                self.p0.0 + self.derive_x0 / S::from(3.),
+                self.p0.1 + self.derive_y0 / S::from(3.),
             ),
             c2: (
-                self.p1.0 - self.derive_x1 / 3.,
-                self.p1.1 - self.derive_y1 / 3.,
+                self.p1.0 - self.derive_x1 / S::from(3.),
+                self.p1.1 - self.derive_y1 / S::from(3.),
             ),
             end: self.p1,
         }
     }
 
     #[must_use]
-    pub fn eval(&self, at: f64) -> Point {
-        let t = at - 0.5;
-        self.eval_k_sub(t, &self.ks.divide(-0.5, t))
+    pub fn eval(&self, at: S) -> Point<S> {
+        let t = at - S::from(0.5);
+        self.eval_k_sub(t, &self.ks.divide(-S::from(0.5), t))
     }
 
-    fn eval_k_sub(&self, t: f64, k_sub: &SpiroK) -> Point {
-        let th_sub = self.rot + self.ks.theta(-0.5, t);
-        let cth = (t + 0.5) * self.len * th_sub.cos();
-        let sth = (t + 0.5) * self.len * th_sub.sin();
-        let (sx, sy) = k_sub.integrate_spiro();
+    fn eval_k_sub(&self, t: S, k_sub: &SpiroK<S>) -> Point<S> {
+        let th_sub = self.rot + self.ks.theta(-S::from(0.5), t);
+        let cth = (t + S::from(0.5)) * self.len * th_sub.cos();
+        let sth = (t + S::from(0.5)) * self.len * th_sub.sin();
+        let (sx, sy) = S::spiral_chord(k_sub.0);
         let x_mid = cth.mul_add(sx, sth.mul_add(-sy, self.p0.0));
         let y_mid = cth.mul_add(sy, sth.mul_add(sx, self.p0.1));
         (x_mid, y_mid)
     }
 
     #[must_use]
-    pub fn derivative(&self, at: f64) -> Point {
-        let t = at - 0.5;
+    pub fn derivative(&self, at: S) -> Point<S> {
+        let t = at - S::from(0.5);
         let theta = self.rot + self.ks.theta(t, t);
         (self.len * theta.cos(), self.len * theta.sin())
     }
 
     #[must_use]
-    pub fn subdivide(&self, at: f64) -> (Self, Self) {
-        let t = at - 0.5;
-        let k_sub = self.ks.divide(-0.5, t);
-        let k_sub_rear = self.ks.divide(t, 0.5);
+    pub fn subdivide(&self, at: S) -> (Self, Self) {
+        let t = at - S::from(0.5);
+        let k_sub = self.ks.divide(-S::from(0.5), t);
+        let k_sub_rear = self.ks.divide(t, S::from(0.5));
 
         let mid = self.eval_k_sub(t, &k_sub);
         (
@@ -113,13 +113,13 @@ impl Arc {
     }
 
     #[must_use]
-    pub(crate) fn subdivisions(&self, delta: f64) -> Vec<Self> {
-        fn go(this: Arc, delta: f64, depth: usize, sink: &mut Vec<Arc>) {
-            if depth > 5 || this.bend <= delta {
+    pub(crate) fn subdivisions(&self, delta: S) -> Vec<Self> {
+        fn go<S: SpiralScalar>(this: Arc<S>, delta: S, depth: usize, sink: &mut Vec<Arc<S>>) {
+            if depth > 5 || this.bend.le(delta) {
                 sink.push(this);
                 return;
             }
-            let (head, tail) = this.subdivide(0.5);
+            let (head, tail) = this.subdivide(S::from(0.5));
             go(head, delta, depth + 1, sink);
             go(tail, delta, depth + 1, sink);
         }
@@ -129,9 +129,9 @@ impl Arc {
         sink
     }
 
-    pub(crate) fn render_bez<C: Ctx>(&self, ctx: &mut C, delta: f64) {
+    pub(crate) fn render_bez<C: Ctx<S>>(&self, ctx: &mut C, delta: S) {
         const ARC_STRAIGHT_EPSILON: f64 = 1e-8;
-        if self.bend <= ARC_STRAIGHT_EPSILON {
+        if self.bend.le(S::from(ARC_STRAIGHT_EPSILON)) {
             ctx.line_to(self.p1);
             return;
         }
