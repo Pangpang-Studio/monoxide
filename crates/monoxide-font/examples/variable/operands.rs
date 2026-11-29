@@ -76,3 +76,6 @@ fn normalize(contours: Vec<CubicBezier>) -> Result<Vec<CubicBezier>> {
             .collect()),
     }
 }
+
+#[cfg(test)]
+mod tests;
