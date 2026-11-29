@@ -9,16 +9,18 @@ use crate::point::Point2D;
 /// Represents a curve made of Spiro control points.
 ///
 /// The type can be used to represent a curve that will later be stroked, or
-/// just a raw spiro curve. In the latter case, the additional attributes
-/// (tangent and stroke) are not used.
+/// just a raw Spiro curve. Only stroking uses the cut headings, width factors,
+/// and alignments.
 #[derive(Debug, Clone, Default)]
 pub struct SpiroCurve {
     pub points: Vec<SpiroCp>,
 
-    /// The overridden tangents at each point. This overrides both the in and
-    /// out tangents at the point. (It makes no sense overriding only one, since
-    /// that would make an angled corner with at least one edge with the wrong
-    /// stroke width, which is almost always undesirable.)
+    /// Unit normals to stroke cut lines, indexed by authored knot. At an
+    /// endpoint the cut sets the cap. At an interior knot both spans meet
+    /// on the same cut line. For example, a vertical heading gives a
+    /// horizontal cut through the knot.
+    ///
+    /// Spiro supplies the centerline tangents used to measure stroke width.
     pub tangents: BTreeMap<usize, Point2D>,
 
     /// The factor by which the width of the stroke is multiplied.
