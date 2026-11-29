@@ -143,11 +143,11 @@ impl Edge {
 
 pub(super) fn outline(
     segments: &[PathSeg],
+    lengths: &[f64],
     mut knots: Vec<Knot>,
     closed: bool,
     dbg: &mut impl CurveDebugger,
 ) -> Vec<CubicBezier> {
-    let lengths: Vec<_> = segments.iter().map(|s| s.arclen(ACCURACY * 0.1)).collect();
     // Skip empty spans before finding adjacent tangents, including at the seam.
     if closed && let Some(&first) = knots.first() {
         knots.push(Knot {

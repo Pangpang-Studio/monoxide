@@ -1,6 +1,6 @@
 //! Outlining curves.
 
-use kurbo::{ParamCurve, PathSeg};
+use kurbo::{ParamCurve, ParamCurveArclen, PathSeg};
 use monoxide_spiro::{SpiroCp, SpiroCpTy};
 
 use self::offset::Knot;
@@ -55,7 +55,9 @@ pub fn stroke_spiro(
     if indices.len() != curve.len() {
         return Err(Error::internal("expected one cubic index per Spiro knot"));
     }
-    let attrs = widths::solve_stroke_attrs(curve, cubic.closed, cubic, &indices)?;
+    let segments: Vec<_> = cubic.segment_iter().map(PathSeg::from).collect();
+    let lengths = segment_lengths(&segments);
+    let attrs = widths::solve_stroke_attrs(curve, cubic.closed, &indices, &lengths);
     let knots: Vec<_> = indices
         .into_iter()
         .enumerate()
@@ -67,8 +69,13 @@ pub fn stroke_spiro(
             heading: curve.tangents.get(&i).map(|p| p.to_vec2()),
         })
         .collect();
-    let segments: Vec<_> = cubic.segment_iter().map(PathSeg::from).collect();
-    Ok(offset::outline(&segments, knots, cubic.closed, dbg))
+    Ok(offset::outline(
+        &segments,
+        &lengths,
+        knots,
+        cubic.closed,
+        dbg,
+    ))
 }
 
 /// Stroke a cubic path with the default centered alignment and butt caps.
@@ -102,7 +109,15 @@ pub fn stroke_bezier(
             heading: None,
         })
         .collect();
-    offset::outline(&segments, knots, curve.closed, dbg)
+    let lengths = segment_lengths(&segments);
+    offset::outline(&segments, &lengths, knots, curve.closed, dbg)
+}
+
+fn segment_lengths(segments: &[PathSeg]) -> Vec<f64> {
+    segments
+        .iter()
+        .map(|s| s.arclen(offset::ACCURACY * 0.1))
+        .collect()
 }
 
 #[cfg(test)]

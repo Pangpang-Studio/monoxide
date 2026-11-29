@@ -1,13 +1,8 @@
-use std::{cell::LazyCell, collections::BTreeMap};
+use std::collections::BTreeMap;
 
 use itertools::Itertools;
-use kurbo::{ParamCurveArclen, PathSeg};
 
-use crate::{
-    CubicBezier,
-    error::{Error, Result},
-    spiro::{SpiroCurve, default_alignment, default_width_factor},
-};
+use crate::spiro::{SpiroCurve, default_alignment, default_width_factor};
 
 pub struct SolvedStrokeAttrs {
     /// Width factor relative to the default width of the stroke.
@@ -17,73 +12,40 @@ pub struct SolvedStrokeAttrs {
     pub alignments: Vec<f64>,
 }
 
-/// Determine the width factors and alignments for each point of the curve.
-///
-/// The reason why these two operations are merged into one is because we need
-/// to calculate the length of each curve segments to do interpolation. Having
-/// both calculations in one function allows us to avoid calculating the
-/// length of the curve twice.
-///
-/// Additionally, in many cases, the attributes do not need to be interpolated
-/// at all, so we can avoid the overhead of calculating the curve length
-/// entirely.
-pub fn solve_stroke_attrs(
+/// Interpolate the two profiles at authored knots. A single Spiro span can
+/// cover several solved cubics, including the span across a closed seam.
+pub(super) fn solve_stroke_attrs(
     curve: &SpiroCurve,
     is_closed: bool,
-    cubic: &CubicBezier,
     indices: &[usize],
-) -> Result<SolvedStrokeAttrs> {
-    // Lazy-evaluated curve length information.
-    //
-    // Calculating the curve length can be quite expensive, so we should avoid
-    // doing it unless we actually need to interpolate the width factors or
-    // alignments.
-    //
-    // The calculated length is for each segment of the spiro curve.
-    let curve_lengths = LazyCell::new(|| calc_curve_lengths(curve, cubic, indices).unwrap());
+    segment_lengths: &[f64],
+) -> SolvedStrokeAttrs {
+    let span_lengths: Vec<f64> = indices
+        .iter()
+        .enumerate()
+        .map(|(i, &start)| {
+            let end = indices.get(i + 1).copied().unwrap_or(segment_lengths.len());
+            segment_lengths[start..end].iter().sum()
+        })
+        .collect();
 
     let width_factors = populate_with_interpolation(
         &curve.width_factors,
-        curve.len(),
         default_width_factor(),
         is_closed,
-        &curve_lengths,
-    )?;
+        &span_lengths,
+    );
     let alignments = populate_with_interpolation(
         &curve.alignment,
-        curve.len(),
         default_alignment(),
         is_closed,
-        &curve_lengths,
-    )?;
+        &span_lengths,
+    );
 
-    Ok(SolvedStrokeAttrs {
+    SolvedStrokeAttrs {
         width_factors,
         alignments,
-    })
-}
-
-fn calc_curve_lengths(
-    curve: &SpiroCurve,
-    cubic: &CubicBezier,
-    indices: &[usize],
-) -> Result<Vec<f64>> {
-    let max_error = super::offset::ACCURACY * 0.1;
-    let mut lengths = Vec::with_capacity(curve.len());
-    let arclen = |seg| PathSeg::from(cubic.segment(seg).unwrap()).arclen(max_error);
-    for &[from, to] in indices.array_windows() {
-        lengths.push((from..to).map(arclen).sum());
     }
-    // last segment
-    lengths.push(
-        (indices.last().copied().unwrap_or(0)..cubic.segment_count())
-            .map(arclen)
-            .sum(),
-    );
-    if lengths.len() != curve.len() {
-        return Err(Error::internal("length calculation mismatch"));
-    }
-    Ok(lengths)
 }
 
 /// Given a map with indices and their corresponding values, this function
@@ -94,13 +56,13 @@ fn calc_curve_lengths(
 // real vector space, i.e. implementing `Add`, `Sub`, `Mul<f64>`.
 fn populate_with_interpolation(
     map: &BTreeMap<usize, f64>,
-    len: usize,
     default: f64,
     is_closed: bool,
-    curve_lengths: &LazyCell<Vec<f64>, impl FnOnce() -> Vec<f64>>,
-) -> Result<Vec<f64>> {
+    curve_lengths: &[f64],
+) -> Vec<f64> {
+    let len = curve_lengths.len();
     if map.is_empty() {
-        return Ok(vec![default; len]);
+        return vec![default; len];
     }
     let mut res = vec![];
     res.reserve_exact(len);
@@ -125,7 +87,6 @@ fn populate_with_interpolation(
         } else if width1 == width2 {
             res.extend(std::iter::repeat_n(width1, idx2 - idx1))
         } else {
-            LazyCell::force(curve_lengths);
             let lengths = &curve_lengths[idx1..idx2];
             let total_len: f64 = lengths.iter().copied().sum();
             let mut sum = 0.0;
@@ -169,7 +130,7 @@ fn populate_with_interpolation(
         }
     }
 
-    Ok(res)
+    res
 }
 
 // Each attribute belongs to the start of its outgoing segment.
@@ -189,9 +150,8 @@ mod tests {
     #[test]
     fn sparse_anchors_use_distance_at_the_knot() {
         let anchors = BTreeMap::from([(1, 0.25), (3, 1.25)]);
-        let lengths = LazyCell::new(|| vec![1., 2., 6., 3.]);
-        let sample =
-            |closed| populate_with_interpolation(&anchors, 4, 0.5, closed, &lengths).unwrap();
+        let lengths = [1., 2., 6., 3.];
+        let sample = |closed| populate_with_interpolation(&anchors, 0.5, closed, &lengths);
         assert_eq!(sample(false), [0.25, 0.25, 0.5, 1.25]);
         assert_eq!(sample(true), [0.5, 0.25, 0.5, 1.25]);
     }
