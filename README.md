@@ -86,6 +86,21 @@ To generate a TTF file from the current design, run:
 > cargo run
 ```
 
+The experimental variable font has axes for weight (`wght`), advance width
+(`wdth`) and x-height (`XHGT`). With Python and FontTools installed, build it
+from the same glyph definitions with
+
+```console
+> python3 tools/variable_font.py target/variable/Monoxide.ttf
+```
+
+The exporter traces the Spiro solver and the fitted Bézier stroke edges at
+Regular. Each control point retains its calculation in terms of the design
+parameters. If a solver pivot, convergence test or edge subdivision changes
+at another location, that glyph gets a new trace. Cap cuts and boolean
+intersections are computed after replay. FontTools packages the resulting
+27 instances as a variable TrueType font.
+
 To generate a static playground build for e.g. GitHub Pages, run:
 
 ```console

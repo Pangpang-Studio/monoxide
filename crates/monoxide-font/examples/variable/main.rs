@@ -137,7 +137,7 @@ fn layout_glyph(
 fn design() -> Result<Design> {
     let design = font_design();
     let mut masters = vec![];
-    let mut sources = vec![];
+    let mut locations = vec![];
     // Default first. Include mixed corners so the interpolator sees interactions.
     for wght in [400., 300., 500.] {
         for wdth in [100., 90., 110.] {
@@ -147,13 +147,16 @@ fn design() -> Result<Design> {
                     wdth,
                     x_height,
                 };
-                sources.push(eval::layout_glyphs(
-                    &design.instantiate(location.settings()),
-                )?);
+                locations.push(location.settings());
                 masters.push(Master::new(location));
             }
         }
     }
+    let sources = design
+        .instantiate_family(locations[0], &locations)?
+        .iter()
+        .map(eval::layout_glyphs)
+        .collect::<Result<Vec<_>, _>>()?;
     let default = &sources[0];
     ensure!(
         sources

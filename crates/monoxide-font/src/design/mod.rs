@@ -23,8 +23,8 @@ impl InputContext {
 }
 
 /// The authored Monoxide outlines, recorded once and reusable at any settings.
-/// Instantiation evaluates design arithmetic before invoking the ordinary
-/// numeric Spiro, Bézier, stroke and boolean machinery.
+/// Single instances can use the numerical evaluator. A family can share the
+/// Spiro and fitted-edge expressions recorded at its master.
 pub struct FontDesign {
     program: expr::Program,
     glyphs: Vec<(char, Glyph)>,
@@ -67,6 +67,14 @@ impl FontDesign {
         } else {
             return Ok(None);
         };
+        self.trace(glyph, master).map(Some)
+    }
+
+    fn trace(
+        &self,
+        glyph: &Glyph,
+        master: settings::FontParamSettings,
+    ) -> Result<GlyphTrace, sirop::Error> {
         let (program, outlines) = self.program.extend_at(master.values(), || {
             glyph
                 .outlines
@@ -74,10 +82,54 @@ impl FontDesign {
                 .map(|o| trace::TracedOutline::record(o))
                 .collect::<Result<Vec<_>, _>>()
         });
-        Ok(Some(GlyphTrace {
+        Ok(GlyphTrace {
             program,
             outlines: outlines?,
-        }))
+        })
+    }
+
+    /// Instantiate a family from one master. A changed solver or edge-fit
+    /// decision retraces only the affected glyph at that location. Process
+    /// one glyph at a time so only its expression programs need to be live.
+    pub fn instantiate_family(
+        &self,
+        master: settings::FontParamSettings,
+        locations: &[settings::FontParamSettings],
+    ) -> monoxide_curves::error::Result<Vec<FontContext>> {
+        if locations.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut fonts: Vec<_> = locations
+            .iter()
+            .map(|&p| {
+                let values = self
+                    .program
+                    .evaluate(p.values())
+                    .expect("unguarded authored design");
+                self.empty_font(p, &values)
+            })
+            .collect();
+        for (ch, glyph) in &self.glyphs {
+            let trace = self.trace(glyph, master)?;
+            for (&location, font) in locations.iter().zip(&mut fonts) {
+                let g = match trace.instantiate(location)? {
+                    Some(g) => g,
+                    None => self
+                        .trace(glyph, location)?
+                        .instantiate(location)?
+                        .ok_or_else(|| {
+                            monoxide_curves::error::Error::internal(
+                                "fresh glyph trace rejected its master",
+                            )
+                        })?,
+                };
+                font.set_mapping(*ch, g);
+            }
+        }
+        for font in &mut fonts {
+            font.set_tofu();
+        }
+        Ok(fonts)
     }
 
     pub fn instantiate(&self, p: settings::FontParamSettings) -> FontContext {
@@ -85,15 +137,20 @@ impl FontDesign {
             .program
             .evaluate(p.values())
             .expect("unguarded authored design");
-        let mut font = FontContext::new(p);
-        let space = self.space.at(&values);
-        for &ch in glyph::WHITESPACES {
-            font.set_mapping(ch, space.clone());
-        }
+        let mut font = self.empty_font(p, &values);
         for (ch, g) in &self.glyphs {
             font.set_mapping(*ch, g.at(&values));
         }
         font.set_tofu();
+        font
+    }
+
+    fn empty_font(&self, p: settings::FontParamSettings, values: &[expr::Sample]) -> FontContext {
+        let mut font = FontContext::new(p);
+        let space = self.space.at(values);
+        for &ch in glyph::WHITESPACES {
+            font.set_mapping(ch, space.clone());
+        }
         font
     }
 
