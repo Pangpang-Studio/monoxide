@@ -7,6 +7,13 @@ use linesweeper::topology::Topology;
 use super::offset::ACCURACY;
 use crate::CubicBezier;
 
+// Coincident section lines can leave hairline seams in either topology pass.
+// Compare area to perimeter so a long, thin sliver is measured across its
+// width.
+fn resolved_area(path: &BezPath) -> bool {
+    path.area().abs() > ACCURACY * 0.1 * path.perimeter(ACCURACY).max(ACCURACY)
+}
+
 /// In font coordinates a swept span normally winds clockwise. When an offset
 /// passes the center of curvature, part of the span winds the other way. Save
 /// that ink before adjoining spans can cancel it and leave a false counter.
@@ -18,7 +25,9 @@ pub(super) fn collect_folded_ink(edges: &[CubicBezier; 2], ink: &mut BezPath) {
     span.close_path();
     let topology = Topology::from_path(&span, ACCURACY * 0.1).expect("span is closed");
     for region in topology.contours(|w| *w > 0).contours() {
-        ink.extend(region.path.iter());
+        if resolved_area(&region.path) {
+            ink.extend(region.path.iter());
+        }
     }
 }
 
@@ -47,12 +56,7 @@ pub(super) fn filled_contours(
     };
     contours
         .contours()
-        // Coincident section lines can leave hairline seams after the union.
-        // Discard seams thinner than the tolerance used for intersections.
-        .filter(|c| {
-            folded_ink.is_empty()
-                || c.path.area().abs() > ACCURACY * 0.1 * c.path.perimeter(ACCURACY).max(ACCURACY)
-        })
+        .filter(|c| folded_ink.is_empty() || resolved_area(&c.path))
         .map(|c| CubicBezier::from_kurbo(&c.path.reverse_subpaths()))
         .collect()
 }
