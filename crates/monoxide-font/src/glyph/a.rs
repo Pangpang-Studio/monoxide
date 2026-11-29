@@ -65,7 +65,7 @@ impl AShape {
 
         let hook = Hook::new((mid, mih), (mid - sbl, mih), ovs)
             .with_hook_tip_heading(JShape::HOOK_TIP_HEADING)
-            .stroked(stw * 1.05);
+            .stroked(stw);
 
         let bowl = SpiroBuilder::open()
             .insts([
