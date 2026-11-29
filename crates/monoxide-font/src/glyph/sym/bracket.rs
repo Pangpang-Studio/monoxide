@@ -133,6 +133,7 @@ impl IntoOutline for CurlyBracketShape {
         let y_tip = y1 - y10s * stw / 2.;
         let stem_x = x + x10s * stw / 4.;
         let lean = (x1 - x0) * 0.08;
+        let cusp = x0 + x10s * stw / 4.;
         let half_height = y_tip - y;
         let curl = BezierBuilder::open((x1, y_tip))
             .insts([
@@ -143,9 +144,10 @@ impl IntoOutline for CurlyBracketShape {
                 ),
                 curve!(
                     (stem_x + lean, y + 0.25 * half_height),
-                    (x0.midpoint(stem_x), y),
-                    (x0, y)
+                    (cusp.midpoint(stem_x), y),
+                    (cusp, y)
                 ),
+                bline!(x0, y),
             ])
             .stroked(stw);
 
