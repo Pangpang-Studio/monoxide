@@ -26,8 +26,10 @@ pub fn zero(cx: &InputContext) -> Glyph {
 
     let end_curve_h = o_cap_shape.end_curve_h();
 
+    // Overlap the bowl walls so the union has two separate counters even
+    // after the contours are rounded to integer font coordinates.
     let slash = Slash::new(
-        (o_cap_shape.left() + stw)..(o_cap_shape.right() - stw),
+        (o_cap_shape.left() + 0.85 * stw)..(o_cap_shape.right() - 0.85 * stw),
         (y - ry + end_curve_h)..(y + ry - end_curve_h),
     )
     .with_heading(Dir::L);
