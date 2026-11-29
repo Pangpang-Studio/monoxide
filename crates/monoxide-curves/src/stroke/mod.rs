@@ -61,14 +61,35 @@ pub fn stroke_spiro(
         // Spiro emits markers only for the starts of segments.
         indices.push(cubic.segment_count());
     }
-    if indices.len() != curve.len() {
-        return Err(Error::internal("expected one cubic index per Spiro knot"));
+    stroke_solved_spiro(curve, width, cubic, &indices, dbg)
+}
+
+/// Expand a replayed centerline while retaining its authored knot profiles.
+/// Each index identifies the first cubic leaving that knot. For an open path
+/// the last index is one past the end.
+pub fn stroke_solved_spiro(
+    curve: &SpiroCurve,
+    width: f64,
+    cubic: &CubicBezier,
+    indices: &[usize],
+    dbg: &mut impl CurveDebugger,
+) -> Result<Vec<CubicBezier>> {
+    if indices.len() != curve.len()
+        || indices.first() != Some(&0)
+        || !indices.is_sorted()
+        || indices.last().is_none_or(|&i| i > cubic.segment_count())
+        || (!cubic.closed && indices.last() != Some(&cubic.segment_count()))
+    {
+        return Err(Error::internal(
+            "expected valid cubic indices for the Spiro knots",
+        ));
     }
     let segments: Vec<_> = cubic.segment_iter().map(PathSeg::from).collect();
     let lengths = segment_lengths(&segments);
-    let attrs = widths::solve_stroke_attrs(curve, cubic.closed, &indices, &lengths);
+    let attrs = widths::solve_stroke_attrs(curve, cubic.closed, indices, &lengths);
     let knots: Vec<_> = indices
-        .into_iter()
+        .iter()
+        .copied()
         .enumerate()
         .map(|(i, segment)| Knot {
             point: curve.points[i].proj(kurbo::Point::new),

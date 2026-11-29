@@ -32,6 +32,12 @@ pub(super) enum Sample {
 }
 #[derive(Clone, Copy)]
 enum Op {
+    Hypot,
+    Atan2,
+    Abs,
+    Floor,
+    Sin,
+    Cos,
     Add,
     Sub,
     Mul,
@@ -42,6 +48,12 @@ enum Op {
 impl Op {
     fn apply(self, a: f64, b: f64) -> f64 {
         match self {
+            Self::Hypot => a.hypot(b),
+            Self::Atan2 => a.atan2(b),
+            Self::Abs => a.abs(),
+            Self::Floor => a.floor(),
+            Self::Sin => a.sin(),
+            Self::Cos => a.cos(),
             Self::Add => a + b,
             Self::Sub => a - b,
             Self::Mul => a * b,
@@ -53,6 +65,14 @@ impl Op {
 }
 #[derive(Clone, Copy)]
 enum Node {
+    Fma(Scalar, Scalar, Scalar),
+    SpiralChord([Scalar; 4]),
+    Guard {
+        a: Scalar,
+        b: Scalar,
+        inclusive: bool,
+        expected: bool,
+    },
     Coordinate(Position, bool),
     Input(usize),
     Math(Op, Scalar, Scalar),
@@ -61,22 +81,90 @@ enum Node {
     Between(Position, Position),
     Length(Vector),
 }
-thread_local! {static RECORDING: RefCell<Option<Vec<Node>>> = const {RefCell::new(None)};}
+impl Node {
+    fn evaluate(self, inputs: &[f64; 8], values: &[Sample]) -> Option<Sample> {
+        Some(match self {
+            Self::Guard {
+                a,
+                b,
+                inclusive,
+                expected,
+            } => {
+                if compare(a.at(values), b.at(values), inclusive) != expected {
+                    return None;
+                }
+                Sample::Real(0.)
+            }
+            Self::Fma(a, b, c) => Sample::Real(a.at(values).mul_add(b.at(values), c.at(values))),
+            Self::SpiralChord(ks) => {
+                Sample::Point(sirop::SpiralScalar::spiral_chord(ks.map(|k| k.at(values))).into())
+            }
+            Node::Coordinate(p, x) => {
+                let p = p.at(values);
+                Sample::Real(if x { p.x } else { p.y })
+            }
+            Node::Input(i) => Sample::Real(inputs[i]),
+            Node::Math(op, a, b) => Sample::Real(op.apply(a.at(values), b.at(values))),
+            Node::Offset(p, d, add) => {
+                let p = p.at(values);
+                let d = d.at(values);
+                Sample::Point(if add { p + d } else { p - d })
+            }
+            Node::Between(a, b) => Sample::Vector(a.at(values) - b.at(values)),
+            Node::Scale(d, k) => Sample::Vector(d.at(values) * k.at(values)),
+            Node::Length(d) => {
+                let d = d.at(values);
+                Sample::Real(d.x.hypot(d.y))
+            }
+        })
+    }
+}
+
+fn compare(a: f64, b: f64, inclusive: bool) -> bool {
+    if inclusive { a <= b } else { a < b }
+}
+
+#[derive(Default)]
+struct Recorder {
+    nodes: Vec<Node>,
+    // Only solver traces need representative values to resolve comparisons.
+    master: Option<([f64; 8], Vec<Sample>)>,
+}
+thread_local! {static RECORDING: RefCell<Option<Recorder>> = const {RefCell::new(None)};}
 fn emit(node: Node) -> usize {
     RECORDING.with_borrow_mut(|slot| {
-        let nodes = slot
+        let rec = slot
             .as_mut()
-            .expect("design arithmetic outside a glyph builder");
-        let i = nodes.len();
-        nodes.push(node);
+            .expect("design arithmetic outside a recording");
+        if let Some((inputs, values)) = &mut rec.master {
+            values.push(
+                node.evaluate(inputs, values)
+                    .expect("inconsistent master guard"),
+            );
+        }
+        let i = rec.nodes.len();
+        rec.nodes.push(node);
         i
     })
 }
 pub(super) struct Program(Vec<Node>);
 impl Program {
     pub fn record<T>(f: impl FnOnce() -> T) -> (Self, T) {
-        // Recording is synchronous and private. Clear the scope even if a builder
-        // panics.
+        Self::with_recorder(Recorder::default(), f)
+    }
+
+    pub fn extend_at<T>(&self, inputs: [f64; 8], f: impl FnOnce() -> T) -> (Self, T) {
+        let rec = Recorder {
+            nodes: self.0.clone(),
+            master: Some((
+                inputs,
+                self.evaluate(inputs).expect("unguarded authored design"),
+            )),
+        };
+        Self::with_recorder(rec, f)
+    }
+
+    fn with_recorder<T>(rec: Recorder, f: impl FnOnce() -> T) -> (Self, T) {
         struct Scope;
         impl Drop for Scope {
             fn drop(&mut self) {
@@ -85,39 +173,111 @@ impl Program {
         }
         RECORDING.with_borrow_mut(|slot| {
             assert!(slot.is_none());
-            *slot = Some(Vec::new())
+            *slot = Some(rec);
         });
         let _scope = Scope;
         let result = f();
-        let nodes = RECORDING.with_borrow_mut(Option::take).unwrap();
-        (Self(nodes), result)
+        let rec = RECORDING.with_borrow_mut(Option::take).unwrap();
+        (Self(rec.nodes), result)
     }
 
-    pub fn evaluate(&self, inputs: [f64; 8]) -> Vec<Sample> {
+    pub fn evaluate(&self, inputs: [f64; 8]) -> Option<Vec<Sample>> {
         let mut values = Vec::with_capacity(self.0.len());
         for &node in &self.0 {
-            let value = match node {
-                Node::Coordinate(p, x) => {
-                    let p = p.at(&values);
-                    Sample::Real(if x { p.x } else { p.y })
-                }
-                Node::Input(i) => Sample::Real(inputs[i]),
-                Node::Math(op, a, b) => Sample::Real(op.apply(a.at(&values), b.at(&values))),
-                Node::Offset(p, d, add) => {
-                    let p = p.at(&values);
-                    let d = d.at(&values);
-                    Sample::Point(if add { p + d } else { p - d })
-                }
-                Node::Between(a, b) => Sample::Vector(a.at(&values) - b.at(&values)),
-                Node::Scale(d, k) => Sample::Vector(d.at(&values) * k.at(&values)),
-                Node::Length(d) => {
-                    let d = d.at(&values);
-                    Sample::Real(d.x.hypot(d.y))
-                }
-            };
-            values.push(value);
+            values.push(node.evaluate(&inputs, &values)?);
         }
-        values
+        Some(values)
+    }
+}
+
+impl std::ops::AddAssign for Scalar {
+    fn add_assign(&mut self, other: Self) {
+        *self = *self + other;
+    }
+}
+
+impl Scalar {
+    fn compare(self, b: Self, inclusive: bool) -> bool {
+        if let (Self::Literal(x), Self::Literal(y)) = (self, b) {
+            return compare(x, y, inclusive);
+        }
+        let expected = RECORDING.with_borrow(|slot| {
+            let (_, values) = slot
+                .as_ref()
+                .unwrap()
+                .master
+                .as_ref()
+                .expect("solver needs a master");
+            compare(self.at(values), b.at(values), inclusive)
+        });
+        emit(Node::Guard {
+            a: self,
+            b,
+            inclusive,
+            expected,
+        });
+        expected
+    }
+}
+
+impl sirop::SpiralScalar for Scalar {
+    fn mul_add(self, b: Self, c: Self) -> Self {
+        if let (Self::Literal(a), Self::Literal(b), Self::Literal(c)) = (self, b, c) {
+            Self::Literal(a.mul_add(b, c))
+        } else {
+            Self::Result(emit(Node::Fma(self, b, c)))
+        }
+    }
+
+    fn spiral_chord(ks: [Self; 4]) -> (Self, Self) {
+        if let [
+            Self::Literal(a),
+            Self::Literal(b),
+            Self::Literal(c),
+            Self::Literal(d),
+        ] = ks
+        {
+            let (x, y) = sirop::SpiralScalar::spiral_chord([a, b, c, d]);
+            return (Self::Literal(x), Self::Literal(y));
+        }
+        let chord = Position::Result(emit(Node::SpiralChord(ks))).coords();
+        (chord.x, chord.y)
+    }
+
+    fn hypot(self, other: Self) -> Self {
+        self.math(Op::Hypot, other)
+    }
+
+    fn atan2(self, other: Self) -> Self {
+        self.math(Op::Atan2, other)
+    }
+
+    fn abs(self) -> Self {
+        self.math(Op::Abs, Self::ZERO)
+    }
+
+    fn floor(self) -> Self {
+        self.math(Op::Floor, Self::ZERO)
+    }
+
+    fn sin(self) -> Self {
+        self.math(Op::Sin, Self::ZERO)
+    }
+
+    fn cos(self) -> Self {
+        self.math(Op::Cos, Self::ZERO)
+    }
+
+    fn midpoint(self, other: Self) -> Self {
+        self.math(Op::Midpoint, other)
+    }
+
+    fn lt(self, other: Self) -> bool {
+        self.compare(other, false)
+    }
+
+    fn le(self, other: Self) -> bool {
+        self.compare(other, true)
     }
 }
 impl Scalar {

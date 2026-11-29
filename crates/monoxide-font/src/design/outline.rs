@@ -36,7 +36,7 @@ impl Affine2D {
         Self::Product(Arc::new(Self::reflect(p, d)), Arc::new(self))
     }
 
-    fn at(&self, v: &[Sample]) -> Affine {
+    pub(super) fn at(&self, v: &[Sample]) -> Affine {
         match self {
             Self::Translate(d) => Affine::translate(d.at(v)),
             Self::Reflect(p, d) => Affine::reflect(p.at(v), d.at(v)),
@@ -47,11 +47,11 @@ impl Affine2D {
 }
 #[derive(Clone, Debug)]
 pub(crate) struct SpiroInst {
-    kind: SpiroCpTy,
-    point: Position,
-    heading: Option<Point2D>,
-    alignment: Option<Scalar>,
-    width: Option<Scalar>,
+    pub(super) kind: SpiroCpTy,
+    pub(super) point: Position,
+    pub(super) heading: Option<Point2D>,
+    pub(super) alignment: Option<Scalar>,
+    pub(super) width: Option<Scalar>,
 }
 impl SpiroInst {
     pub fn new(kind: SpiroCpTy, p: impl Into<Position>) -> Self {
@@ -79,7 +79,7 @@ impl SpiroInst {
         self
     }
 
-    fn at(&self, v: &[Sample]) -> numeric::SpiroInst {
+    pub(super) fn at(&self, v: &[Sample]) -> numeric::SpiroInst {
         let mut inst = numeric::SpiroInst::from(self.kind.at(self.point.at(v)));
         if let Some(p) = self.heading {
             inst = inst.heading(Position::from(p).at(v));
@@ -95,8 +95,8 @@ impl SpiroInst {
 }
 #[derive(Debug, Clone)]
 pub(crate) struct SpiroBuilder {
-    closed: bool,
-    knots: Vec<SpiroInst>,
+    pub(super) closed: bool,
+    pub(super) knots: Vec<SpiroInst>,
 }
 impl SpiroBuilder {
     pub fn open() -> Self {
@@ -125,8 +125,8 @@ pub(crate) enum BezierInst {
 }
 #[derive(Debug, Clone)]
 pub(crate) struct BezierBuilder {
-    start: Position,
-    insts: Vec<BezierInst>,
+    pub(super) start: Position,
+    pub(super) insts: Vec<BezierInst>,
 }
 impl BezierBuilder {
     pub fn open(p: impl Into<Position>) -> Self {
@@ -226,7 +226,7 @@ impl<T: IntoOutline, I: IntoIterator<Item = T>> IntoOutlines for I {
 }
 #[derive(Default)]
 pub(crate) struct Glyph {
-    outlines: Vec<Arc<OutlineExpr>>,
+    pub(super) outlines: Vec<Arc<OutlineExpr>>,
 }
 impl Glyph {
     pub fn builder() -> Self {

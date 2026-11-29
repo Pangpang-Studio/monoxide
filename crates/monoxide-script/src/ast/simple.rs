@@ -6,6 +6,8 @@ use monoxide_curves::{CubicBezier, SpiroCurve, point::Point2D, xform::Affine2D};
 #[derive(Debug, Clone)]
 pub enum OutlineExpr {
     Bezier(CubicBezier),
+    /// An evaluated shape, including all of its counters.
+    Contours(Vec<CubicBezier>),
     Spiro(SpiroCurve),
     Bool(BinaryOp, Arc<OutlineExpr>, Arc<OutlineExpr>),
     Stroked(Arc<OutlineExpr>, f64),

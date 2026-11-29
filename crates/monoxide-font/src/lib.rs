@@ -16,7 +16,7 @@ pub struct InputContext {
     pub settings: FontParamSettings,
 }
 
-pub use design::FontDesign;
+pub use design::{FontDesign, GlyphTrace};
 
 /// Record the current glyph definitions. Keep the returned design to produce
 /// multiple instances; recording again picks up edits in the live playground.

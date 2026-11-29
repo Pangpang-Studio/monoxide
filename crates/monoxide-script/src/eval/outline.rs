@@ -98,6 +98,10 @@ pub enum EvalError<Id> {
 
 fn eval_outline_internal<E: EvalTracer>(expr: &OutlineExpr, dbg: &mut E) -> EvalResult<E> {
     match expr {
+        OutlineExpr::Contours(contours) => Ok(EvalValue {
+            id: dbg.constructed_beziers(contours),
+            kind: EvalValueKind::Beziers(contours.clone()),
+        }),
         OutlineExpr::Bezier(cubic_bezier) => {
             let id = dbg.constructed_bezier(cubic_bezier);
             Ok(EvalValue::bezier(cubic_bezier.clone(), id))

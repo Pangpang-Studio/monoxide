@@ -1418,6 +1418,7 @@ dependencies = [
  "monoxide-spiro",
  "serde",
  "serde_json",
+ "sirop",
  "snapbox",
  "tokio",
 ]
