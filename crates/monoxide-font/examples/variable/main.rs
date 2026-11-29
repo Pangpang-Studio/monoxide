@@ -2,6 +2,7 @@
 //! layout. Run tools/variable_font.py to package the result as an experimental
 //! TTF.
 mod layout;
+mod operands;
 
 use std::{
     collections::BTreeMap,
@@ -10,13 +11,8 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use linesweeper::{BinaryOp, FillRule, binary_op};
-use monoxide_curves::CubicBezier;
 use monoxide_font::{FontParamSettings, font_design, make_font_params};
-use monoxide_script::{
-    ast::OutlineExpr,
-    eval::{self, SerializedGlyphKind},
-};
+use monoxide_script::eval::{self, SerializedGlyphKind};
 use serde::Serialize;
 
 const UPEM: u16 = 2048;
@@ -73,18 +69,6 @@ struct Design {
     glyphs: Vec<Vec<layout::Outline>>,
 }
 
-// In a variable TrueType font, union operands can keep their own contours.
-// Normalize the fill of each operand before combining them by nonzero winding.
-fn pieces<'a>(expr: &'a OutlineExpr, out: &mut Vec<&'a OutlineExpr>) {
-    match expr {
-        OutlineExpr::Bool(BinaryOp::Union, a, b) => {
-            pieces(a, out);
-            pieces(b, out);
-        }
-        _ => out.push(expr),
-    }
-}
-
 fn layout_glyph(
     sources: &[eval::SerializedFontContext],
     id: usize,
@@ -96,26 +80,7 @@ fn layout_glyph(
         };
         let mut operands = Vec::new();
         for expr in exprs {
-            let mut leaves = Vec::new();
-            pieces(expr, &mut leaves);
-            let union = leaves.len() > 1;
-            for leaf in leaves {
-                let mut contours = Vec::new();
-                eval::eval_outline(leaf, &mut contours, &mut ())?;
-                if union {
-                    let path = contours.iter().flat_map(CubicBezier::to_kurbo).collect();
-                    contours = binary_op(
-                        &path,
-                        &kurbo::BezPath::new(),
-                        FillRule::NonZero,
-                        BinaryOp::Union,
-                    )?
-                    .contours()
-                    .map(|c| CubicBezier::from_kurbo(&c.path.reverse_subpaths()))
-                    .collect();
-                }
-                operands.push(contours);
-            }
+            operands.extend(operands::evaluate(expr)?);
         }
         masters.push(operands);
     }

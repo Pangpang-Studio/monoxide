@@ -97,9 +97,11 @@ from the same glyph definitions with
 The exporter traces the Spiro solver and the fitted Bézier stroke edges at
 Regular. Each control point retains its calculation in terms of the design
 parameters. If a solver pivot, convergence test or edge subdivision changes
-at another location, that glyph gets a new trace. Cap cuts and boolean
-intersections are computed after replay. FontTools packages the resulting
-27 instances as a variable TrueType font.
+at another location, that glyph gets a new trace. Filled unions keep their
+overlapping contours through affine transforms, so each operand has its own
+point layout. Stroke caps and folds are resolved during replay. A stroke
+applied to a union follows its merged perimeter. FontTools packages the
+resulting 27 instances as a variable TrueType font.
 
 To generate a static playground build for e.g. GitHub Pages, run:
 
