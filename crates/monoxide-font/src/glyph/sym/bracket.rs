@@ -1,13 +1,8 @@
 use std::{ops::Range, sync::Arc};
 
-use monoxide_script::prelude::*;
+use monoxide_script::{curve, prelude::*};
 
-use crate::{
-    InputContext,
-    dir::{Alignment, Dir},
-    math::mix,
-    prelude::*,
-};
+use crate::{InputContext, dir::Alignment, prelude::*};
 
 pub fn square_bracket_l(cx: &InputContext) -> Glyph {
     bracket(
@@ -136,16 +131,21 @@ impl IntoOutline for CurlyBracketShape {
         let x = x0.midpoint(x1);
         let y = y0.midpoint(y1);
         let y_tip = y1 - y10s * stw / 2.;
-        let stem_x = x + x10s * stw / 2.;
-        let curl = SpiroBuilder::open()
+        let stem_x = x + x10s * stw / 4.;
+        let lean = (x1 - x0) * 0.08;
+        let half_height = y_tip - y;
+        let curl = BezierBuilder::open((x1, y_tip))
             .insts([
-                g4!(x1, y_tip).heading(Dir::L),
-                g4!(mix(stem_x, x1, 0.5), y_tip),
-                g4!(x, mix(y_tip, y, 0.75)),
-                g4!(stem_x, mix(y_tip, y, 0.45)),
-                g4!(mix(x0, stem_x, 0.2), mix(y_tip, y, 0.2)),
-                flat!(x0 + x10s * stw * 0.15, y),
-                corner!(x0, y),
+                curve!(
+                    (stem_x - lean, y_tip),
+                    (stem_x - lean, y + 0.75 * half_height),
+                    (stem_x, y + 0.5 * half_height),
+                ),
+                curve!(
+                    (stem_x + lean, y + 0.25 * half_height),
+                    (x0.midpoint(stem_x), y),
+                    (x0, y)
+                ),
             ])
             .stroked(stw);
 
