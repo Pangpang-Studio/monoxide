@@ -88,20 +88,15 @@ impl IntoOutlines for ZShape {
         let top_bar = Rect::new((sbl, top), (sbr, top)).aligned(Alignment::Left);
         let bottom_bar = Rect::new((sbl, bot), (sbr, bot)).aligned(Alignment::Right);
 
-        if self.stw.is_none() {
-            return [
-                serif.into_outline(),
-                top_bar.into_outline(),
-                slash.into_outline(),
-                bottom_bar.into_outline(),
-            ];
-        };
-
-        [
-            serif.into_outline().stroked(stw),
-            top_bar.into_outline().stroked(stw),
-            slash.into_outline().stroked(0.9 * stw),
-            bottom_bar.into_outline().stroked(stw),
-        ]
+        let outlines = [
+            serif.into_outline(),
+            top_bar.into_outline(),
+            slash.into_outline(),
+            bottom_bar.into_outline(),
+        ];
+        match self.stw {
+            Some(width) => outlines.map(|outline| outline.stroked(width)),
+            None => outlines,
+        }
     }
 }

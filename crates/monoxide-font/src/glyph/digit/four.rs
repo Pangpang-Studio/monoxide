@@ -29,7 +29,7 @@ pub fn four(cx: &InputContext) -> Glyph {
         .or_outlines([
             pipe.stroked(stw).into_outline(),
             bar.stroked(stw).into_outline(),
-            slash.stroked(stw * 0.9),
+            slash.stroked(stw),
         ])
         .build()
 }
