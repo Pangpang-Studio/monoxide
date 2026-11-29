@@ -60,7 +60,9 @@ impl IntoOutline for EightShape {
         let y_lo = y - ry;
         let y = mix(y_lo, y_hi, top_fact);
 
-        let midpoint = g4!(x, y).width(0.8);
+        // Carry a short diagonal through each crossing to point the two counters.
+        let dx = 0.15 * rx;
+        let dy = 0.38 * dx;
 
         SpiroBuilder::closed()
             .insts([
@@ -71,7 +73,8 @@ impl IntoOutline for EightShape {
                 flat!(left1, y_hi - end_curve_h_top),
                 curl!(left1, y + end_curve_h_top).width(1.),
                 // Midpoint
-                midpoint.clone(),
+                g4!(x - dx, y + dy).width(0.8),
+                g4!(x + dx, y - dy).width(0.8),
                 // Bottom arc
                 flat!(right, y - end_curve_h_bot).width(1.),
                 curl!(right, y_lo + end_curve_h_bot),
@@ -79,7 +82,8 @@ impl IntoOutline for EightShape {
                 flat!(left, y_lo + end_curve_h_bot),
                 curl!(left, y - end_curve_h_bot).width(1.),
                 // Midpoint
-                midpoint,
+                g4!(x - dx, y - dy).width(0.8),
+                g4!(x + dx, y + dy).width(0.8),
             ])
             .into_outline()
     }
