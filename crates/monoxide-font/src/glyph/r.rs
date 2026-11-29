@@ -1,15 +1,12 @@
 use std::sync::Arc;
 
-use monoxide_script::{g2, prelude::*};
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
     glyph::{
         o::{IOShape, OShape},
         p::PCapShape,
     },
-    prelude::*,
     shape::{Rect, Slash, SlashAlignment},
 };
 
@@ -30,10 +27,13 @@ pub fn r_cap(cx: &InputContext) -> Glyph {
         let Point2D { x: rx, y: ry } = o_shape.radii();
         let stw = p_shape.pipe.width.unwrap_or_default();
 
-        Slash::new(x - bowl.end_curve_w()..x + rx, 0.0..y - ry + stw / 2.)
-            .with_aln(SlashAlignment::new(0.3, 1.))
-            .back()
-            .stroked(stw)
+        Slash::new(
+            x - bowl.end_curve_w()..x + rx,
+            Scalar::ZERO..y - ry + stw / 2.,
+        )
+        .with_aln(SlashAlignment::new(0.3, 1.))
+        .back()
+        .stroked(stw)
     };
 
     let [bowl, stem] = p_shape.into_outlines();
@@ -92,11 +92,11 @@ impl IntoOutlines for RShape {
 pub struct Hook {
     pub o_shape: OShape,
     pub hook_tip_width: Option<f64>,
-    pub hook_tip_r_fact: Option<f64>,
+    pub hook_tip_r_fact: Option<Scalar>,
 }
 
 impl Hook {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
+    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: Scalar) -> Self {
         Self {
             o_shape: OShape::new(center, radii, ovs),
             hook_tip_width: None,
@@ -109,7 +109,7 @@ impl Hook {
         self
     }
 
-    pub fn with_hook_tip_r_fact(mut self, offset: impl Into<Option<f64>>) -> Self {
+    pub fn with_hook_tip_r_fact(mut self, offset: impl Into<Option<Scalar>>) -> Self {
         self.hook_tip_r_fact = offset.into();
         self
     }
@@ -125,7 +125,7 @@ impl IntoOutline for Hook {
         let mid_curve_w = o_shape.mid_curve_w();
         let mid_curve_h = o_shape.mid_curve_h();
 
-        let tip_r_factor = self.hook_tip_r_fact.unwrap_or(1.);
+        let tip_r_factor = self.hook_tip_r_fact.unwrap_or(1.0.into());
         let tip_width = self.hook_tip_width.unwrap_or(1.);
 
         let y_hi = y + ry;

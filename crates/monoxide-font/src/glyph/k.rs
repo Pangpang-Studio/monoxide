@@ -1,9 +1,6 @@
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
-    prelude::*,
     shape::Rect,
 };
 
@@ -15,7 +12,7 @@ pub fn k_cap(cx: &InputContext) -> Glyph {
     k_with_arm_height(cx, cx.settings().cap())
 }
 
-fn k_with_arm_height(cx: &InputContext, height: f64) -> Glyph {
+fn k_with_arm_height(cx: &InputContext, height: Scalar) -> Glyph {
     let FontParamSettingsView {
         sbl,
         mid,

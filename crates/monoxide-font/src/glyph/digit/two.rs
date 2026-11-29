@@ -1,15 +1,12 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
     glyph::{
         c::CShape,
         o::{IOShape, OCapShape},
     },
-    prelude::*,
     shape::Rect,
 };
 
@@ -36,11 +33,16 @@ pub fn two(cx: &InputContext) -> Glyph {
 
 struct Hook {
     o_shape: OCapShape,
-    stw: f64,
+    stw: Scalar,
 }
 
 impl Hook {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64, stw: f64) -> Self {
+    pub fn new(
+        center: impl Into<Point2D>,
+        radii: impl Into<Point2D>,
+        ovs: Scalar,
+        stw: Scalar,
+    ) -> Self {
         Self {
             o_shape: OCapShape::new(center, radii, ovs),
             stw,

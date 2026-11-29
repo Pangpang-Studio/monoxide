@@ -1,0 +1,327 @@
+//! A font owns the straight-line program for its axis-dependent values. During
+//! construction the private glyph builders use copyable handles. Replay needs
+//! only the immutable program and its numeric inputs, and may run concurrently.
+use std::{
+    cell::RefCell,
+    ops::{Add, Div, Mul, Neg, Sub},
+};
+
+use kurbo::Vec2;
+use monoxide_curves::point::Point2D as Point;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Scalar {
+    Literal(f64),
+    Result(usize),
+}
+impl Default for Scalar {
+    fn default() -> Self {
+        Self::Literal(0.)
+    }
+}
+impl From<f64> for Scalar {
+    fn from(x: f64) -> Self {
+        Self::Literal(x)
+    }
+}
+#[derive(Clone, Copy)]
+pub(super) enum Sample {
+    Real(f64),
+    Point(Point),
+    Vector(Vec2),
+}
+#[derive(Clone, Copy)]
+enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Midpoint,
+    Neg,
+}
+impl Op {
+    fn apply(self, a: f64, b: f64) -> f64 {
+        match self {
+            Self::Add => a + b,
+            Self::Sub => a - b,
+            Self::Mul => a * b,
+            Self::Div => a / b,
+            Self::Midpoint => a.midpoint(b),
+            Self::Neg => -a,
+        }
+    }
+}
+#[derive(Clone, Copy)]
+enum Node {
+    Coordinate(Position, bool),
+    Input(usize),
+    Math(Op, Scalar, Scalar),
+    Offset(Position, Vector, bool),
+    Scale(Vector, Scalar),
+    Between(Position, Position),
+    Length(Vector),
+}
+thread_local! {static RECORDING: RefCell<Option<Vec<Node>>> = const {RefCell::new(None)};}
+fn emit(node: Node) -> usize {
+    RECORDING.with_borrow_mut(|slot| {
+        let nodes = slot
+            .as_mut()
+            .expect("design arithmetic outside a glyph builder");
+        let i = nodes.len();
+        nodes.push(node);
+        i
+    })
+}
+pub(super) struct Program(Vec<Node>);
+impl Program {
+    pub fn record<T>(f: impl FnOnce() -> T) -> (Self, T) {
+        // Recording is synchronous and private. Clear the scope even if a builder
+        // panics.
+        struct Scope;
+        impl Drop for Scope {
+            fn drop(&mut self) {
+                RECORDING.with_borrow_mut(Option::take);
+            }
+        }
+        RECORDING.with_borrow_mut(|slot| {
+            assert!(slot.is_none());
+            *slot = Some(Vec::new())
+        });
+        let _scope = Scope;
+        let result = f();
+        let nodes = RECORDING.with_borrow_mut(Option::take).unwrap();
+        (Self(nodes), result)
+    }
+
+    pub fn evaluate(&self, inputs: [f64; 8]) -> Vec<Sample> {
+        let mut values = Vec::with_capacity(self.0.len());
+        for &node in &self.0 {
+            let value = match node {
+                Node::Coordinate(p, x) => {
+                    let p = p.at(&values);
+                    Sample::Real(if x { p.x } else { p.y })
+                }
+                Node::Input(i) => Sample::Real(inputs[i]),
+                Node::Math(op, a, b) => Sample::Real(op.apply(a.at(&values), b.at(&values))),
+                Node::Offset(p, d, add) => {
+                    let p = p.at(&values);
+                    let d = d.at(&values);
+                    Sample::Point(if add { p + d } else { p - d })
+                }
+                Node::Between(a, b) => Sample::Vector(a.at(&values) - b.at(&values)),
+                Node::Scale(d, k) => Sample::Vector(d.at(&values) * k.at(&values)),
+                Node::Length(d) => {
+                    let d = d.at(&values);
+                    Sample::Real(d.x.hypot(d.y))
+                }
+            };
+            values.push(value);
+        }
+        values
+    }
+}
+impl Scalar {
+    pub const ZERO: Self = Self::Literal(0.);
+
+    pub(super) fn input(i: usize) -> Self {
+        Self::Result(emit(Node::Input(i)))
+    }
+
+    pub(super) fn at(self, values: &[Sample]) -> f64 {
+        match self {
+            Self::Literal(v) => v,
+            Self::Result(i) => match values[i] {
+                Sample::Real(x) => x,
+                _ => unreachable!(),
+            },
+        }
+    }
+
+    fn math(self, op: Op, b: Self) -> Self {
+        if let (Self::Literal(x), Self::Literal(y)) = (self, b) {
+            Self::Literal(op.apply(x, y))
+        } else {
+            Self::Result(emit(Node::Math(op, self, b)))
+        }
+    }
+
+    pub fn midpoint(self, other: impl Into<Self>) -> Self {
+        self.math(Op::Midpoint, other.into())
+    }
+}
+macro_rules! binary {
+    ($tr:ident, $fn:ident, $op:ident) => {
+        impl $tr for Scalar {
+            type Output = Self;
+
+            fn $fn(self, b: Self) -> Self {
+                self.math(Op::$op, b)
+            }
+        }
+        impl $tr<f64> for Scalar {
+            type Output = Self;
+
+            fn $fn(self, b: f64) -> Self {
+                self.math(Op::$op, b.into())
+            }
+        }
+        impl $tr<Scalar> for f64 {
+            type Output = Scalar;
+
+            fn $fn(self, b: Scalar) -> Scalar {
+                Scalar::from(self).math(Op::$op, b)
+            }
+        }
+    };
+}
+binary!(Add, add, Add);
+binary!(Sub, sub, Sub);
+binary!(Mul, mul, Mul);
+binary!(Div, div, Div);
+impl Neg for Scalar {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        self.math(Op::Neg, 0.0.into())
+    }
+}
+
+/// Coordinates used by shape helpers that place their x and y independently.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Point2D {
+    pub x: Scalar,
+    pub y: Scalar,
+}
+impl Point2D {
+    pub fn new(x: impl Into<Scalar>, y: impl Into<Scalar>) -> Self {
+        Self {
+            x: x.into(),
+            y: y.into(),
+        }
+    }
+
+    pub fn to_vec2(self) -> Vector {
+        Vector::new(self.x, self.y)
+    }
+}
+impl<X: Into<Scalar>, Y: Into<Scalar>> From<(X, Y)> for Point2D {
+    fn from((x, y): (X, Y)) -> Self {
+        Self::new(x, y)
+    }
+}
+impl<X: Into<Scalar>, Y: Into<Scalar>> Sub<(X, Y)> for Point2D {
+    type Output = Self;
+
+    fn sub(self, (x, y): (X, Y)) -> Self {
+        Self {
+            x: self.x - x.into(),
+            y: self.y - y.into(),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Position {
+    Coordinates(Point2D),
+    Result(usize),
+}
+impl<T: Into<Point2D>> From<T> for Position {
+    fn from(t: T) -> Self {
+        Self::Coordinates(t.into())
+    }
+}
+impl Position {
+    pub fn coords(self) -> Point2D {
+        match self {
+            Self::Coordinates(p) => p,
+            Self::Result(_) => Point2D::new(
+                Scalar::Result(emit(Node::Coordinate(self, true))),
+                Scalar::Result(emit(Node::Coordinate(self, false))),
+            ),
+        }
+    }
+
+    pub(super) fn at(self, v: &[Sample]) -> Point {
+        match self {
+            Self::Coordinates(p) => Point::new(p.x.at(v), p.y.at(v)),
+            Self::Result(i) => match v[i] {
+                Sample::Point(p) => p,
+                _ => unreachable!(),
+            },
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Vector {
+    Coordinates(Scalar, Scalar),
+    Result(usize),
+}
+impl Vector {
+    pub fn new(x: Scalar, y: Scalar) -> Self {
+        Self::Coordinates(x, y)
+    }
+
+    pub(super) fn at(self, v: &[Sample]) -> Vec2 {
+        match self {
+            Self::Coordinates(x, y) => Vec2::new(x.at(v), y.at(v)),
+            Self::Result(i) => match v[i] {
+                Sample::Vector(d) => d,
+                _ => unreachable!(),
+            },
+        }
+    }
+
+    pub fn length(self) -> Scalar {
+        Scalar::Result(emit(Node::Length(self)))
+    }
+}
+impl<X: Into<Scalar>, Y: Into<Scalar>> From<(X, Y)> for Vector {
+    fn from((x, y): (X, Y)) -> Self {
+        Self::new(x.into(), y.into())
+    }
+}
+impl Mul<Scalar> for Vector {
+    type Output = Self;
+
+    fn mul(self, k: Scalar) -> Self {
+        Self::Result(emit(Node::Scale(self, k)))
+    }
+}
+impl Sub for Position {
+    type Output = Vector;
+
+    fn sub(self, b: Self) -> Vector {
+        Vector::Result(emit(Node::Between(self, b)))
+    }
+}
+impl Add<Vector> for Position {
+    type Output = Self;
+
+    fn add(self, d: Vector) -> Self {
+        Self::Result(emit(Node::Offset(self, d, true)))
+    }
+}
+impl Sub<Vector> for Position {
+    type Output = Self;
+
+    fn sub(self, d: Vector) -> Self {
+        Self::Result(emit(Node::Offset(self, d, false)))
+    }
+}
+
+impl Mul<f64> for Vector {
+    type Output = Self;
+
+    fn mul(self, k: f64) -> Self {
+        self * Scalar::from(k)
+    }
+}
+impl<X: Into<Scalar>, Y: Into<Scalar>> Add<(X, Y)> for Point2D {
+    type Output = Self;
+
+    fn add(self, (x, y): (X, Y)) -> Self {
+        Self {
+            x: self.x + x.into(),
+            y: self.y + y.into(),
+        }
+    }
+}

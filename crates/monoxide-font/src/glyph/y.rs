@@ -1,10 +1,7 @@
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
     math::mix,
-    prelude::*,
     shape::{Rect, Slash, SlashAlignment},
 };
 
@@ -26,7 +23,7 @@ pub fn y(cx: &InputContext) -> Glyph {
         ..aln
     });
 
-    let backslash = Slash::new(sbl..mid, (0.)..xh).with_aln(aln).back();
+    let backslash = Slash::new(sbl..mid, Scalar::ZERO..xh).with_aln(aln).back();
 
     Glyph::builder()
         .or_outlines([slash.stroked(stw), backslash.stroked(stw)])

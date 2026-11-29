@@ -1,8 +1,6 @@
 use std::f64::consts::PI;
 
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, glyph::digit::nine::NineShape, prelude::*};
+use crate::{design::*, glyph::digit::nine::NineShape};
 
 pub fn six(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {
@@ -17,7 +15,7 @@ pub fn six(cx: &InputContext) -> Glyph {
 
     Glyph::builder()
         .or_outlines(
-            NineShape::new(sbl..sbr, 0.0..cap, mid - stw / 2., ovs)
+            NineShape::new(sbl..sbr, Scalar::ZERO..cap, mid - stw / 2., ovs)
                 .stroked(stw)
                 .transformed(Affine2D::rotate_about(PI, (mid, cap / 2.))),
         )

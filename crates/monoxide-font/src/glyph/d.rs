@@ -1,15 +1,12 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::Alignment,
     glyph::{
         o::{IOShape, OShape},
         p::{CapBowl, PCapShape},
     },
-    prelude::*,
     shape::Rect,
 };
 
@@ -59,7 +56,7 @@ impl DShape {
         Self { bowl, pipe }
     }
 
-    pub fn with_height(mut self, height: f64) -> Self {
+    pub fn with_height(mut self, height: Scalar) -> Self {
         self.pipe.end.y = height;
         self
     }
@@ -78,21 +75,21 @@ pub struct Bowl {
 }
 
 impl Bowl {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
+    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: Scalar) -> Self {
         Self {
             o_shape: OShape::new(center, radii, ovs),
         }
     }
 
-    pub fn mid_curve_h(&self) -> f64 {
+    pub fn mid_curve_h(&self) -> Scalar {
         self.o_shape.mid_curve_h()
     }
 
-    pub fn mid_curve_w(&self) -> f64 {
+    pub fn mid_curve_w(&self) -> Scalar {
         self.o_shape.mid_curve_w()
     }
 
-    pub fn end_curve_h(&self) -> f64 {
+    pub fn end_curve_h(&self) -> Scalar {
         self.o_shape.end_curve_h()
     }
 }

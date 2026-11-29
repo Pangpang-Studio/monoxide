@@ -1,6 +1,4 @@
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, glyph::l::LShape, math::mix, prelude::*, shape::Ring};
+use crate::{design::*, glyph::l::LShape, math::mix, shape::Ring};
 
 pub fn i(cx: &InputContext) -> Glyph {
     let settings = cx.settings();
@@ -9,7 +7,7 @@ pub fn i(cx: &InputContext) -> Glyph {
     } = settings.view();
 
     Glyph::builder()
-        .or_outlines(LShape::new(sbl..sbr, 0.0..xh).stroked(stw))
+        .or_outlines(LShape::new(sbl..sbr, Scalar::ZERO..xh).stroked(stw))
         .outline(dot(settings))
         .build()
 }
@@ -21,7 +19,7 @@ pub fn i_cap(cx: &InputContext) -> Glyph {
 
     Glyph::builder()
         .or_outlines(
-            LShape::new(sbl..sbr, 0.0..cap)
+            LShape::new(sbl..sbr, Scalar::ZERO..cap)
                 .with_top_bar_scale((-1.)..1.)
                 .stroked(stw),
         )

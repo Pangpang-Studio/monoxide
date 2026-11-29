@@ -1,13 +1,10 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
     glyph::{j::JShape, n::Hook},
     math::mix,
-    prelude::*,
     shape::Rect,
 };
 
@@ -37,8 +34,8 @@ pub fn a_cap(cx: &InputContext) -> Glyph {
     ]);
 
     let bar = Rect::new(
-        mix(Point2D::new(sbl, 0.), (mid, cap).into(), bar_height),
-        mix(Point2D::new(sbr, 0.), (mid, cap).into(), bar_height),
+        mix(Position::from((sbl, 0.)), (mid, cap).into(), bar_height).coords(),
+        mix(Position::from((sbr, 0.)), (mid, cap).into(), bar_height).coords(),
     );
 
     Glyph::builder()

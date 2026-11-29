@@ -1,9 +1,6 @@
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     glyph::{d::DShape, o::OCapShape},
-    prelude::*,
     shape::{Slash, SlashAlignment},
 };
 
@@ -32,7 +29,7 @@ pub fn q_cap(cx: &InputContext) -> Glyph {
     } = cx.settings().view();
 
     let o_cap = OCapShape::new((mid, cap / 2.), (mid - sbl, cap / 2.), ovs).with_ovh(ovh);
-    let tail = Slash::new(mid..mid.midpoint(sbr), (dsc * 0.75)..0.)
+    let tail = Slash::new(mid..mid.midpoint(sbr), (dsc * 0.75)..Scalar::ZERO)
         .with_aln(SlashAlignment::symm(0.5))
         .back();
 

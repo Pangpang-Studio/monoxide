@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, dir::Alignment, prelude::*};
+use crate::{design::*, dir::Alignment};
 
 pub fn o(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {
@@ -42,31 +40,31 @@ pub fn o_cap(cx: &InputContext) -> Glyph {
 pub struct OShape {
     pub center: Point2D,
     pub radii: Point2D,
-    pub ovs: f64,
-    pub ovh: f64,
+    pub ovs: Scalar,
+    pub ovh: Scalar,
 }
 
 pub trait IOShape {
     fn center(&self) -> Point2D;
     fn radii(&self) -> Point2D;
-    fn ovs(&self) -> f64;
-    fn ovh(&self) -> f64;
+    fn ovs(&self) -> Scalar;
+    fn ovh(&self) -> Scalar;
 
-    fn mid_curve_w(&self) -> f64;
-    fn mid_curve_h(&self) -> f64;
-    fn end_curve_h(&self) -> f64;
+    fn mid_curve_w(&self) -> Scalar;
+    fn mid_curve_h(&self) -> Scalar;
+    fn end_curve_h(&self) -> Scalar;
 
-    fn left(&self) -> f64 {
+    fn left(&self) -> Scalar {
         self.center().x - self.radii().x - self.ovh()
     }
 
-    fn right(&self) -> f64 {
+    fn right(&self) -> Scalar {
         self.center().x + self.radii().x + self.ovh()
     }
 }
 
 impl OShape {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
+    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: Scalar) -> Self {
         Self {
             center: center.into(),
             radii: radii.into(),
@@ -75,7 +73,7 @@ impl OShape {
         }
     }
 
-    pub fn with_ovh(mut self, ovh: impl Into<Option<f64>>) -> Self {
+    pub fn with_ovh(mut self, ovh: impl Into<Option<Scalar>>) -> Self {
         self.ovh = ovh.into().unwrap_or_default();
         self
     }
@@ -90,23 +88,23 @@ impl IOShape for OShape {
         self.radii
     }
 
-    fn ovs(&self) -> f64 {
+    fn ovs(&self) -> Scalar {
         self.ovs
     }
 
-    fn ovh(&self) -> f64 {
+    fn ovh(&self) -> Scalar {
         self.ovh
     }
 
-    fn mid_curve_w(&self) -> f64 {
+    fn mid_curve_w(&self) -> Scalar {
         0.85 * self.radii.x
     }
 
-    fn mid_curve_h(&self) -> f64 {
+    fn mid_curve_h(&self) -> Scalar {
         (5. / 16.) * self.radii.y
     }
 
-    fn end_curve_h(&self) -> f64 {
+    fn end_curve_h(&self) -> Scalar {
         (15. / 16.) * self.radii.y
     }
 }
@@ -155,13 +153,13 @@ pub struct OCapShape {
 }
 
 impl OCapShape {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
+    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: Scalar) -> Self {
         Self {
             o_shape: OShape::new(center, radii, ovs),
         }
     }
 
-    pub fn with_ovh(mut self, ovh: impl Into<Option<f64>>) -> Self {
+    pub fn with_ovh(mut self, ovh: impl Into<Option<Scalar>>) -> Self {
         self.o_shape = self.o_shape.with_ovh(ovh);
         self
     }
@@ -176,23 +174,23 @@ impl IOShape for OCapShape {
         self.o_shape.radii()
     }
 
-    fn ovs(&self) -> f64 {
+    fn ovs(&self) -> Scalar {
         self.o_shape.ovs()
     }
 
-    fn ovh(&self) -> f64 {
+    fn ovh(&self) -> Scalar {
         self.o_shape.ovh()
     }
 
-    fn mid_curve_h(&self) -> f64 {
+    fn mid_curve_h(&self) -> Scalar {
         (3.75 / 16.) * self.radii().y
     }
 
-    fn mid_curve_w(&self) -> f64 {
+    fn mid_curve_w(&self) -> Scalar {
         self.o_shape.mid_curve_w()
     }
 
-    fn end_curve_h(&self) -> f64 {
+    fn end_curve_h(&self) -> Scalar {
         (13. / 16.) * self.radii().y
     }
 }

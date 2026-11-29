@@ -1,8 +1,6 @@
 use std::{f64::consts::PI, sync::Arc};
 
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, dir::Alignment, glyph::j::JShape, math::mix, prelude::*, shape::Rect};
+use crate::{design::*, dir::Alignment, glyph::j::JShape, math::mix, shape::Rect};
 
 pub fn t(cx: &InputContext) -> Glyph {
     Glyph::builder()

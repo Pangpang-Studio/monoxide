@@ -1,6 +1,4 @@
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, dir::Alignment, prelude::*};
+use crate::{design::*, dir::Alignment};
 
 pub fn tofu(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {

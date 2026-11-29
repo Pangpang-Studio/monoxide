@@ -1,12 +1,9 @@
 use std::{ops::Range, sync::Arc};
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
     glyph::{c::CShape, f::FCapShape, o::IOShape},
-    prelude::*,
     shape::Rect,
 };
 
@@ -22,7 +19,7 @@ pub fn e_cap(cx: &InputContext) -> Glyph {
     } = cx.settings().view();
 
     Glyph::builder()
-        .or_outlines(ECapShape::new(sbl + stw / 2.0..sbr, 0.0..cap).stroked(stw))
+        .or_outlines(ECapShape::new(sbl + stw / 2.0..sbr, Scalar::ZERO..cap).stroked(stw))
         .build()
 }
 
@@ -63,25 +60,25 @@ struct Bowl {
 }
 
 impl Bowl {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
+    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: Scalar) -> Self {
         Self {
             c_shape: CShape::new(center, radii, ovs),
         }
     }
 
-    pub fn mid_curve_h(&self) -> f64 {
+    pub fn mid_curve_h(&self) -> Scalar {
         self.c_shape.mid_curve_h()
     }
 
-    pub fn mid_curve_w(&self) -> f64 {
+    pub fn mid_curve_w(&self) -> Scalar {
         self.c_shape.mid_curve_w()
     }
 
-    pub fn end_curve_h(&self) -> f64 {
+    pub fn end_curve_h(&self) -> Scalar {
         self.c_shape.end_curve_h()
     }
 
-    pub fn aperture_curve_h_lo(&self) -> f64 {
+    pub fn aperture_curve_h_lo(&self) -> Scalar {
         self.c_shape.aperture_curve_h_lo()
     }
 }
@@ -130,7 +127,7 @@ pub struct ECapShape {
 }
 
 impl ECapShape {
-    pub fn new(xr: Range<f64>, yr: Range<f64>) -> Self {
+    pub fn new(xr: Range<Scalar>, yr: Range<Scalar>) -> Self {
         Self {
             f_shape: FCapShape::new(xr, yr),
         }

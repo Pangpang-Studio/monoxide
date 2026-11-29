@@ -1,6 +1,4 @@
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, prelude::*, shape::Slash};
+use crate::{design::*, shape::Slash};
 
 pub fn slash(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {

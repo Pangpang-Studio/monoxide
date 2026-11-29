@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use monoxide_script::{curve, prelude::*};
-
-use crate::{InputContext, prelude::*};
+use crate::design::*;
 
 pub fn s(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {
@@ -72,7 +70,13 @@ pub fn s_cap(cx: &InputContext) -> Glyph {
 }
 
 /// The round S shared by the capital and the dollar sign.
-pub(super) fn round_s(mid: f64, y: f64, rx: f64, ry: f64, stw: f64) -> Arc<OutlineExpr> {
+pub(super) fn round_s(
+    mid: Scalar,
+    y: Scalar,
+    rx: Scalar,
+    ry: Scalar,
+    stw: Scalar,
+) -> Arc<OutlineExpr> {
     let rx = rx - stw / 2.;
     let ry = ry - stw / 2.;
     let left = mid - rx;

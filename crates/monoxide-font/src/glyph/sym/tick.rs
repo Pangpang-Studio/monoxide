@@ -1,8 +1,6 @@
 use std::{f64::consts::TAU, sync::Arc};
 
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, prelude::*};
+use crate::design::*;
 
 pub fn apostrophe(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {
@@ -85,7 +83,7 @@ pub fn asterisk(cx: &InputContext) -> Glyph {
 pub struct Tick {
     pub start: Point2D,
     pub end: Point2D,
-    pub width: Option<f64>,
+    pub width: Option<Scalar>,
 }
 
 impl Tick {
@@ -97,7 +95,7 @@ impl Tick {
         }
     }
 
-    pub fn stroked(mut self, width: f64) -> Self {
+    pub fn stroked(mut self, width: Scalar) -> Self {
         self.width = Some(width);
         self
     }

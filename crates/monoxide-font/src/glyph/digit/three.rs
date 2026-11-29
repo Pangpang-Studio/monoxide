@@ -1,16 +1,13 @@
 use std::sync::Arc;
 
-use monoxide_script::{dsl::SpiroInst, prelude::*};
-
 use crate::{
-    InputContext,
+    design::*,
     dir::Dir,
     glyph::{
         digit::eight::EightShape,
         o::{IOShape, OCapShape},
     },
     math::mix,
-    prelude::*,
 };
 
 pub fn three(cx: &InputContext) -> Glyph {
@@ -36,7 +33,7 @@ pub struct ThreeShape<O = OCapShape> {
 impl ThreeShape {
     pub const TOP_BOWL_FACT: f64 = EightShape::TOP_CIRCLE_FACT;
 
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
+    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: Scalar) -> Self {
         Self {
             o_shape: OCapShape::new(center, radii, ovs),
         }

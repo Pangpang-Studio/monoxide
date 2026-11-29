@@ -1,13 +1,10 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
     glyph::o::{IOShape, OCapShape, OShape},
     math::mix,
-    prelude::*,
 };
 
 pub fn c(cx: &InputContext) -> Glyph {
@@ -56,37 +53,37 @@ impl<O: IOShape> From<O> for CShape<O> {
 }
 
 impl<O: IOShape> CShape<O> {
-    pub fn mid_curve_h(&self) -> f64 {
+    pub fn mid_curve_h(&self) -> Scalar {
         self.o_shape.mid_curve_h()
     }
 
-    pub fn mid_curve_w(&self) -> f64 {
+    pub fn mid_curve_w(&self) -> Scalar {
         self.o_shape.mid_curve_w()
     }
 
-    pub fn end_curve_h(&self) -> f64 {
+    pub fn end_curve_h(&self) -> Scalar {
         self.o_shape.end_curve_h()
     }
 
-    pub fn left(&self) -> f64 {
+    pub fn left(&self) -> Scalar {
         self.o_shape.left()
     }
 
-    pub fn right(&self) -> f64 {
+    pub fn right(&self) -> Scalar {
         self.o_shape.right()
     }
 }
 
 impl CShape {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
+    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: Scalar) -> Self {
         OShape::new(center, radii, ovs).into()
     }
 
-    pub fn aperture_curve_h_hi(&self) -> f64 {
+    pub fn aperture_curve_h_hi(&self) -> Scalar {
         mix(self.mid_curve_h(), self.end_curve_h(), 0.2)
     }
 
-    pub fn aperture_curve_h_lo(&self) -> f64 {
+    pub fn aperture_curve_h_lo(&self) -> Scalar {
         self.aperture_curve_h_hi() / 5.
     }
 }
@@ -128,11 +125,11 @@ impl IntoOutline for CShape {
 }
 
 impl CShape<OCapShape> {
-    pub fn aperture_curve_h(&self) -> f64 {
+    pub fn aperture_curve_h(&self) -> Scalar {
         mix(self.mid_curve_h(), self.end_curve_h(), 0.55)
     }
 
-    pub fn with_ovh(mut self, ovh: impl Into<Option<f64>>) -> Self {
+    pub fn with_ovh(mut self, ovh: impl Into<Option<Scalar>>) -> Self {
         self.o_shape = self.o_shape.with_ovh(ovh);
         self
     }

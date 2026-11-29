@@ -1,13 +1,10 @@
 use std::{ops::Range, sync::Arc};
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
     glyph::o::{IOShape, OShape},
     math::mix,
-    prelude::*,
 };
 
 pub fn nine(cx: &InputContext) -> Glyph {
@@ -22,7 +19,7 @@ pub fn nine(cx: &InputContext) -> Glyph {
     } = cx.settings().view();
 
     Glyph::builder()
-        .or_outlines(NineShape::new(sbl..sbr, 0.0..cap, mid - stw / 2., ovs).stroked(stw))
+        .or_outlines(NineShape::new(sbl..sbr, Scalar::ZERO..cap, mid - stw / 2., ovs).stroked(stw))
         .build()
 }
 
@@ -34,7 +31,7 @@ pub struct NineShape {
 impl NineShape {
     pub const DEFAULT_CIRCLE_H: f64 = 0.6;
 
-    pub fn new(xr: Range<f64>, yr: Range<f64>, tip_x: f64, ovs: f64) -> Self {
+    pub fn new(xr: Range<Scalar>, yr: Range<Scalar>, tip_x: Scalar, ovs: Scalar) -> Self {
         let Range {
             start: x_lo,
             end: x_hi,

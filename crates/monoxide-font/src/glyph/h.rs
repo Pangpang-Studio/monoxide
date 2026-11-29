@@ -1,6 +1,4 @@
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, dir::Alignment, glyph::n::NShape, prelude::*, shape::Rect};
+use crate::{design::*, dir::Alignment, glyph::n::NShape, shape::Rect};
 
 pub fn h(cx: &InputContext) -> Glyph {
     let FontParamSettingsView { cap, .. } = cx.settings().view();

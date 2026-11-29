@@ -1,16 +1,13 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
     glyph::{
         digit::three::ThreeShape,
         o::{IOShape, OCapShape},
     },
     math::mix,
-    prelude::*,
 };
 
 pub fn five(cx: &InputContext) -> Glyph {
@@ -35,13 +32,18 @@ pub fn five(cx: &InputContext) -> Glyph {
 
 pub struct FiveShape<O = OCapShape> {
     pub o_shape: O,
-    pub stw: f64,
+    pub stw: Scalar,
 }
 
 impl FiveShape {
     pub const FLAG_FACT: f64 = 0.42;
 
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64, stw: f64) -> Self {
+    pub fn new(
+        center: impl Into<Point2D>,
+        radii: impl Into<Point2D>,
+        ovs: Scalar,
+        stw: Scalar,
+    ) -> Self {
         Self {
             o_shape: OCapShape::new(center, radii, ovs),
             stw,

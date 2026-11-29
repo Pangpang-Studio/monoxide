@@ -1,11 +1,8 @@
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::Dir,
     glyph::o::{IOShape, OCapShape},
-    prelude::*,
-    shape::Slash,
+    shape::{Slash, SlashAlignment},
 };
 
 pub fn zero(cx: &InputContext) -> Glyph {
@@ -29,12 +26,19 @@ pub fn zero(cx: &InputContext) -> Glyph {
     // Embed both caps in the bowl so rounding to the font grid cannot leave a slit.
     let dx = o_cap_shape.right() - o_cap_shape.left() - 2. * stw;
     let dy = 2. * (ry - end_curve_h);
-    let extension = 0.5 * stw / dx.hypot(dy);
-    let slash = Slash::new(
-        (o_cap_shape.left() + stw - dx * extension)..(o_cap_shape.right() - stw + dx * extension),
-        (y - ry + end_curve_h - dy * extension)..(y + ry - end_curve_h + dy * extension),
-    )
-    .with_heading(Dir::L);
+    let diagonal = Vector::new(dx, dy);
+    let extension = diagonal * (0.5 * stw / diagonal.length());
+    let start = Position::from((o_cap_shape.left() + stw, y - ry + end_curve_h)) - extension;
+    let end = Position::from((o_cap_shape.right() - stw, y + ry - end_curve_h)) + extension;
+    let slash = Slash::between(
+        start,
+        end,
+        Dir::L,
+        SlashAlignment {
+            bot: 0.0.into(),
+            top: 1.0.into(),
+        },
+    );
 
     Glyph::builder()
         .or_outlines([o_cap_shape.stroked(stw), slash.stroked(stw)])

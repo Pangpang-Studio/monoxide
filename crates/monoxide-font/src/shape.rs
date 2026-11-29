@@ -1,21 +1,14 @@
 use std::{ops::Range, sync::Arc};
 
-use monoxide_curves::point::Point2D;
-use monoxide_script::{
-    ast::OutlineExpr,
-    curl,
-    dsl::{IntoOutline, SpiroBuilder},
-    flat, g4,
-};
-
 use super::dir::{Alignment, Dir};
+use crate::design::*;
 
 /// A rectangle formed by drawing a line between points `start` and
 /// `end` and span it in the normal direction according to the given width.
 pub struct Rect {
     pub start: Point2D,
     pub end: Point2D,
-    pub width: Option<f64>,
+    pub width: Option<Scalar>,
     pub align: Alignment,
 }
 
@@ -29,7 +22,7 @@ impl Rect {
         }
     }
 
-    pub fn stroked(mut self, width: f64) -> Self {
+    pub fn stroked(mut self, width: Scalar) -> Self {
         self.width = Some(width);
         self
     }
@@ -57,12 +50,12 @@ impl IntoOutline for Rect {
 /// A ring delimited within the given x and y ranges.
 #[derive(Clone, Debug)]
 pub struct Ring {
-    pub xr: Range<f64>,
-    pub yr: Range<f64>,
+    pub xr: Range<Scalar>,
+    pub yr: Range<Scalar>,
 }
 
 impl Ring {
-    pub fn new(xr: Range<f64>, yr: Range<f64>) -> Self {
+    pub fn new(xr: Range<Scalar>, yr: Range<Scalar>) -> Self {
         Self { xr, yr }
     }
 
@@ -93,21 +86,19 @@ impl IntoOutline for Ring {
 /// from the bottom-left corner to the top-right one.
 #[derive(Clone, Debug)]
 pub struct Slash {
-    pub xr: Range<f64>,
-    pub yr: Range<f64>,
+    pub xr: Range<Scalar>,
+    pub yr: Range<Scalar>,
     pub aln: SlashAlignment,
-    pub heading: Dir,
 }
 
 impl Slash {
     pub const DEFAULT_HEADING: Dir = Dir::U;
 
-    pub fn new(xr: Range<f64>, yr: Range<f64>) -> Self {
+    pub fn new(xr: Range<Scalar>, yr: Range<Scalar>) -> Self {
         Self {
             xr,
             yr,
             aln: SlashAlignment::default(),
-            heading: Self::DEFAULT_HEADING,
         }
     }
 
@@ -116,9 +107,16 @@ impl Slash {
         self
     }
 
-    pub fn with_heading(mut self, tip_dir: impl Into<Option<Dir>>) -> Self {
-        self.heading = tip_dir.into().unwrap_or(Self::DEFAULT_HEADING);
-        self
+    pub fn between(
+        start: Position,
+        end: Position,
+        heading: Dir,
+        aln: SlashAlignment,
+    ) -> SpiroBuilder {
+        SpiroBuilder::open().insts([
+            g4!(start).heading(heading).aligned(aln.bot),
+            g4!(end).heading(heading).aligned(aln.top),
+        ])
     }
 
     /// Turns the slash around, e.g. from the regular slash to a backslash.
@@ -144,36 +142,39 @@ impl IntoOutline for Slash {
                 end: top,
             },
             aln,
-            heading,
         } = self;
 
-        SpiroBuilder::open()
-            .insts([
-                g4!(left, bot).heading(heading).aligned(aln.bot),
-                g4!(right, top).heading(heading).aligned(aln.top),
-            ])
-            .into_outline()
+        Self::between(
+            (left, bot).into(),
+            (right, top).into(),
+            Self::DEFAULT_HEADING,
+            aln,
+        )
+        .into_outline()
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct SlashAlignment {
-    pub bot: f64,
-    pub top: f64,
+    pub bot: Scalar,
+    pub top: Scalar,
 }
 
 impl SlashAlignment {
-    pub const fn new(bot: f64, top: f64) -> Self {
-        Self { bot, top }
+    pub fn new(bot: impl Into<Scalar>, top: impl Into<Scalar>) -> Self {
+        Self {
+            bot: bot.into(),
+            top: top.into(),
+        }
     }
 
     /// Returns a symmetric alignment where the bottom and top points are
     /// aligned to `bot` and `1 - bot` respectively.
-    pub const fn symm(bot: f64) -> Self {
+    pub fn symm(bot: f64) -> Self {
         Self::new(bot, 1. - bot)
     }
 
-    pub const fn back(self) -> Self {
+    pub fn back(self) -> Self {
         Self::new(1. - self.bot, 1. - self.top)
     }
 }

@@ -1,15 +1,12 @@
 use std::{f64::consts::PI, sync::Arc};
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::Alignment,
     glyph::{
         d::DShape,
         o::{IOShape, OCapShape},
     },
-    prelude::*,
     shape::Rect,
 };
 
@@ -78,7 +75,7 @@ impl CapBowl {
 
     pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>) -> Self {
         Self {
-            o_shape: OCapShape::new(center, radii, 0.),
+            o_shape: OCapShape::new(center, radii, Scalar::ZERO),
             mid_curve_h_factor: Self::DEFAULT_MID_CURVE_H_FACTOR,
             end_curve_h_factor: Self::DEFAULT_END_CURVE_H_FACTOR,
         }
@@ -94,19 +91,19 @@ impl CapBowl {
         self
     }
 
-    pub fn mid_curve_h(&self) -> f64 {
+    pub fn mid_curve_h(&self) -> Scalar {
         self.o_shape.mid_curve_h() * self.mid_curve_h_factor
     }
 
-    pub fn mid_curve_w(&self) -> f64 {
+    pub fn mid_curve_w(&self) -> Scalar {
         self.o_shape.mid_curve_w()
     }
 
-    pub fn end_curve_h(&self) -> f64 {
+    pub fn end_curve_h(&self) -> Scalar {
         self.o_shape.end_curve_h() * self.end_curve_h_factor
     }
 
-    pub fn end_curve_w(&self) -> f64 {
+    pub fn end_curve_w(&self) -> Scalar {
         self.o_shape.radii().x / 3.
     }
 }

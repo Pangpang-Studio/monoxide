@@ -1,12 +1,9 @@
 use std::{ops::Range, sync::Arc};
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
     math::mix,
-    prelude::*,
 };
 
 pub fn w(cx: &InputContext) -> Glyph {
@@ -14,7 +11,7 @@ pub fn w(cx: &InputContext) -> Glyph {
         sbl, mid, stw, xh, ..
     } = cx.settings().view();
 
-    let chevron = Chevron::new(sbl..mid, 0.0..xh, 0.5, 0.75);
+    let chevron = Chevron::new(sbl..mid, Scalar::ZERO..xh, 0.5, 0.75);
     Glyph::builder()
         .or_outlines(WShape::from(chevron).stroked(stw))
         .build()
@@ -30,7 +27,7 @@ pub fn w_cap(cx: &InputContext) -> Glyph {
         ..
     } = cx.settings().view();
 
-    let chevron = Chevron::new(sbl..mid, 0.0..cap, 0.5, xh / cap);
+    let chevron = Chevron::new(sbl..mid, Scalar::ZERO..cap, 0.5, xh / cap);
     Glyph::builder()
         .or_outlines(WShape::from(chevron).stroked(stw))
         .build()
@@ -38,11 +35,11 @@ pub fn w_cap(cx: &InputContext) -> Glyph {
 
 pub struct WShape {
     pub chevron: Chevron,
-    pub stw: Option<f64>,
+    pub stw: Option<Scalar>,
 }
 
 impl WShape {
-    pub fn stroked(mut self, stw: impl Into<Option<f64>>) -> Self {
+    pub fn stroked(mut self, stw: impl Into<Option<Scalar>>) -> Self {
         self.stw = stw.into();
         self
     }
@@ -68,7 +65,7 @@ impl IntoOutlines for WShape {
         let [c0, c1] = chevron;
         let xform = Affine2D::reflect((mid, 0.), (0., 1.));
         [
-            c0.clone().transformed(xform),
+            c0.clone().transformed(xform.clone()),
             c1.clone().transformed(xform),
             c0,
             c1,
@@ -79,24 +76,29 @@ impl IntoOutlines for WShape {
 /// A left-biased chevron shape to be used by the left part of w.
 #[derive(Clone)]
 pub struct Chevron {
-    pub xr: Range<f64>,
-    pub yr: Range<f64>,
+    pub xr: Range<Scalar>,
+    pub yr: Range<Scalar>,
     pub aln: f64,
 
     /// The relative height of the middle peak compared to the overall height.
-    pub mih_scale: f64,
+    pub mih_scale: Scalar,
 }
 
 impl Chevron {
     pub const BOT_WIDTH_SCALE: f64 = 0.8;
     pub const MID_SCALE: f64 = 0.4;
 
-    pub fn new(xr: Range<f64>, yr: Range<f64>, aln: f64, mih_scale: f64) -> Self {
+    pub fn new(
+        xr: Range<Scalar>,
+        yr: Range<Scalar>,
+        aln: f64,
+        mih_scale: impl Into<Scalar>,
+    ) -> Self {
         Self {
             xr,
             yr,
             aln,
-            mih_scale,
+            mih_scale: mih_scale.into(),
         }
     }
 }

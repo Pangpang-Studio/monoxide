@@ -7,8 +7,6 @@ mod slash;
 mod tick;
 mod tofu;
 
-use monoxide_script::prelude::*;
-
 pub use self::{
     bar::{dash, equal, hash, pipe, plus, underscore},
     bracket::{
@@ -22,7 +20,7 @@ pub use self::{
     tick::{apostrophe, asterisk, backtick, quotes},
     tofu::tofu,
 };
-use crate::InputContext;
+use crate::design::{InputContext, *};
 
 pub fn space(_cx: &InputContext) -> Glyph {
     Glyph::builder().build()

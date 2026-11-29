@@ -1,9 +1,6 @@
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
-    prelude::*,
     shape::Rect,
 };
 

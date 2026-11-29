@@ -1,10 +1,7 @@
 use std::{ops::Range, sync::Arc};
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
-    prelude::*,
+    design::*,
     shape::{Slash, SlashAlignment},
 };
 
@@ -14,7 +11,7 @@ pub fn x(cx: &InputContext) -> Glyph {
     } = cx.settings().view();
 
     Glyph::builder()
-        .or_outlines(XShape::new(sbl..sbr, 0.0..xh).stroked(stw))
+        .or_outlines(XShape::new(sbl..sbr, Scalar::ZERO..xh).stroked(stw))
         .build()
 }
 
@@ -24,17 +21,17 @@ pub fn x_cap(cx: &InputContext) -> Glyph {
     } = cx.settings().view();
 
     Glyph::builder()
-        .or_outlines(XShape::new(sbl..sbr, 0.0..cap).stroked(stw))
+        .or_outlines(XShape::new(sbl..sbr, Scalar::ZERO..cap).stroked(stw))
         .build()
 }
 
 struct XShape {
-    xr: Range<f64>,
-    yr: Range<f64>,
+    xr: Range<Scalar>,
+    yr: Range<Scalar>,
 }
 
 impl XShape {
-    fn new(xr: Range<f64>, yr: Range<f64>) -> Self {
+    fn new(xr: Range<Scalar>, yr: Range<Scalar>) -> Self {
         Self { xr, yr }
     }
 }

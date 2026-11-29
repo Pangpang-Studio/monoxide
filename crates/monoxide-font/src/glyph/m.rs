@@ -1,13 +1,10 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
     glyph::o::{IOShape, OShape},
     math::mix,
-    prelude::*,
     shape::Rect,
 };
 
@@ -94,7 +91,7 @@ struct Hook {
 }
 
 impl Hook {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
+    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: Scalar) -> Self {
         Self {
             o_shape: OShape::new(center, radii, ovs),
         }

@@ -1,12 +1,9 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     glyph::o::{IOShape, OCapShape},
     math::mix,
-    prelude::*,
 };
 
 pub fn eight(cx: &InputContext) -> Glyph {
@@ -32,7 +29,7 @@ pub struct EightShape<O = OCapShape> {
 impl EightShape {
     pub const TOP_CIRCLE_FACT: f64 = 0.48;
 
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
+    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: Scalar) -> Self {
         Self {
             o_shape: OCapShape::new(center, radii, ovs),
         }
@@ -63,6 +60,9 @@ impl IntoOutline for EightShape {
         // Carry a short diagonal through each crossing to point the two counters.
         let dx = 0.15 * rx;
         let dy = 0.38 * dx;
+        let crossing = Position::from((x, y));
+        let rising = Vector::new(dx, dy);
+        let falling = Vector::new(dx, -dy);
 
         SpiroBuilder::closed()
             .insts([
@@ -73,8 +73,8 @@ impl IntoOutline for EightShape {
                 flat!(left1, y_hi - end_curve_h_top),
                 curl!(left1, y + end_curve_h_top).width(1.),
                 // Midpoint
-                g4!(x - dx, y + dy).width(0.8),
-                g4!(x + dx, y - dy).width(0.8),
+                g4!(crossing - falling).width(0.8),
+                g4!(crossing + falling).width(0.8),
                 // Bottom arc
                 flat!(right, y - end_curve_h_bot).width(1.),
                 curl!(right, y_lo + end_curve_h_bot),
@@ -82,8 +82,8 @@ impl IntoOutline for EightShape {
                 flat!(left, y_lo + end_curve_h_bot),
                 curl!(left, y - end_curve_h_bot).width(1.),
                 // Midpoint
-                g4!(x - dx, y - dy).width(0.8),
-                g4!(x + dx, y + dy).width(0.8),
+                g4!(crossing - rising).width(0.8),
+                g4!(crossing + rising).width(0.8),
             ])
             .into_outline()
     }

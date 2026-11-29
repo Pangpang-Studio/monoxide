@@ -1,13 +1,10 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::Alignment,
     glyph::{i::dot, l::LShape, n::Hook},
     math::mix,
-    prelude::*,
     shape::{Rect, Ring},
 };
 
@@ -31,7 +28,10 @@ pub struct JShape {
 }
 
 impl JShape {
-    pub const HOOK_TIP_HEADING: Point2D = Point2D::new(-1., -2.);
+    pub const HOOK_TIP_HEADING: Point2D = Point2D {
+        x: Scalar::Literal(-1.),
+        y: Scalar::Literal(-2.),
+    };
 
     pub fn from_settings(settings: &FontParamSettings) -> Self {
         let FontParamSettingsView {
@@ -66,7 +66,7 @@ impl JShape {
     /// highest point of the hook.
     pub fn hook_raw(
         settings: &FontParamSettings,
-        y_hi: impl Into<Option<f64>>,
+        y_hi: impl Into<Option<Scalar>>,
     ) -> Arc<OutlineExpr> {
         let FontParamSettingsView {
             mid,

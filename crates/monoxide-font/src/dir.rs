@@ -1,5 +1,6 @@
-use monoxide_curves::point::Point2D;
 use monoxide_script::dsl::IntoStrokeAlignment;
+
+use crate::design::{Point2D, Scalar};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dir {
@@ -37,5 +38,11 @@ impl IntoStrokeAlignment for Alignment {
             Alignment::Middle => 0.5,
             Alignment::Right => 1.0,
         }
+    }
+}
+
+impl From<Alignment> for Scalar {
+    fn from(a: Alignment) -> Self {
+        a.into_alignment().into()
     }
 }

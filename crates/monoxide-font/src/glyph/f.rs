@@ -1,8 +1,6 @@
 use std::{ops::Range, sync::Arc};
 
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, dir::Alignment, glyph::j::JShape, math::mix, prelude::*, shape::Rect};
+use crate::{design::*, dir::Alignment, glyph::j::JShape, math::mix, shape::Rect};
 
 pub fn f(cx: &InputContext) -> Glyph {
     Glyph::builder()
@@ -16,7 +14,7 @@ pub fn f_cap(cx: &InputContext) -> Glyph {
     } = cx.settings().view();
 
     Glyph::builder()
-        .or_outlines(FCapShape::new(sbl + stw / 2.0..sbr, 0.0..cap).stroked(stw))
+        .or_outlines(FCapShape::new(sbl + stw / 2.0..sbr, Scalar::ZERO..cap).stroked(stw))
         .build()
 }
 
@@ -72,7 +70,7 @@ pub struct FCapShape {
 }
 
 impl FCapShape {
-    pub fn new(xr: Range<f64>, yr: Range<f64>) -> Self {
+    pub fn new(xr: Range<Scalar>, yr: Range<Scalar>) -> Self {
         let Range { start: x0, end: x1 } = xr;
         let Range { start: y0, end: y1 } = yr;
         let y = y0.midpoint(y1);

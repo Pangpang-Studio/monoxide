@@ -1,8 +1,6 @@
 use std::ops::Range;
 
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, dir::Alignment, prelude::*, shape::Rect};
+use crate::{design::*, dir::Alignment, shape::Rect};
 
 pub fn dash(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {
@@ -18,7 +16,11 @@ pub fn underscore(cx: &InputContext) -> Glyph {
     let FontParamSettingsView { sbl, sbr, stw, .. } = cx.settings().view();
 
     Glyph::builder()
-        .outline(hbar(sbl..sbr, 0.).stroked(stw).aligned(Alignment::Left))
+        .outline(
+            hbar(sbl..sbr, Scalar::ZERO)
+                .stroked(stw)
+                .aligned(Alignment::Left),
+        )
         .build()
 }
 
@@ -88,7 +90,7 @@ pub fn hash(cx: &InputContext) -> Glyph {
     let y1 = cap - y0;
 
     let xr = sbl.midpoint(0.)..sbr.midpoint(wth);
-    let yr = 0.0..cap;
+    let yr = Scalar::ZERO..cap;
 
     Glyph::builder()
         .or_outlines(
@@ -103,10 +105,10 @@ pub fn hash(cx: &InputContext) -> Glyph {
         .build()
 }
 
-fn hbar(xr: Range<f64>, y: f64) -> Rect {
+fn hbar(xr: Range<Scalar>, y: Scalar) -> Rect {
     Rect::new((xr.start, y), (xr.end, y))
 }
 
-fn vbar(x: f64, yr: Range<f64>) -> Rect {
+fn vbar(x: Scalar, yr: Range<Scalar>) -> Rect {
     Rect::new((x, yr.start), (x, yr.end))
 }

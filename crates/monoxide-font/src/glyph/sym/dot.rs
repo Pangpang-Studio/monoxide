@@ -1,11 +1,8 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
-    prelude::*,
     shape::{Rect, Ring},
 };
 
@@ -48,13 +45,13 @@ pub fn semicolon(cx: &InputContext) -> Glyph {
 }
 
 struct CommaShape {
-    mid: f64,
-    dtr: f64,
-    dsc: f64,
+    mid: Scalar,
+    dtr: Scalar,
+    dsc: Scalar,
 }
 
 impl CommaShape {
-    fn new(mid: f64, dsc: f64, dtr: f64) -> Self {
+    fn new(mid: Scalar, dsc: Scalar, dtr: Scalar) -> Self {
         Self { mid, dsc, dtr }
     }
 }

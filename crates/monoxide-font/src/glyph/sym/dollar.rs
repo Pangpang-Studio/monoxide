@@ -1,7 +1,5 @@
-use monoxide_script::prelude::*;
-
 use super::tick::Tick;
-use crate::{InputContext, glyph::s::round_s, prelude::*};
+use crate::{design::*, glyph::s::round_s};
 
 pub fn dollar(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {

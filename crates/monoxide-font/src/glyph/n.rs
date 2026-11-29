@@ -1,12 +1,9 @@
 use std::sync::Arc;
 
-use monoxide_script::{g2, prelude::*};
-
 use crate::{
-    InputContext,
+    design::*,
     dir::{Alignment, Dir},
     glyph::o::{IOShape, OShape},
-    prelude::*,
     shape::{Rect, Slash},
 };
 
@@ -23,7 +20,7 @@ pub fn n_cap(cx: &InputContext) -> Glyph {
 
     let left = Rect::new((sbl, 0.), (sbl, cap)).aligned(Alignment::Left);
     let right = Rect::new((sbr, 0.), (sbr, cap)).aligned(Alignment::Right);
-    let diag = Slash::new(sbl..sbr, 0.0..cap).back();
+    let diag = Slash::new(sbl..sbr, Scalar::ZERO..cap).back();
 
     Glyph::builder()
         .or_outlines([
@@ -68,7 +65,7 @@ impl NShape {
         Self { hook, pipe }
     }
 
-    pub fn with_pipe_height(mut self, height: f64) -> Self {
+    pub fn with_pipe_height(mut self, height: Scalar) -> Self {
         self.pipe.end.y = height;
         self
     }
@@ -86,11 +83,11 @@ pub struct Hook {
     pub o_shape: OShape,
     pub hook_tip_heading: Option<Point2D>,
     pub hook_tip_width: Option<f64>,
-    pub hook_tip_r_fact: Option<f64>,
+    pub hook_tip_r_fact: Option<Scalar>,
 }
 
 impl Hook {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
+    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: Scalar) -> Self {
         Self {
             o_shape: OShape::new(center, radii, ovs),
             hook_tip_heading: None,
@@ -109,7 +106,7 @@ impl Hook {
         self
     }
 
-    pub fn with_hook_tip_r_fact(mut self, offset: impl Into<Option<f64>>) -> Self {
+    pub fn with_hook_tip_r_fact(mut self, offset: impl Into<Option<Scalar>>) -> Self {
         self.hook_tip_r_fact = offset.into();
         self
     }
@@ -125,7 +122,7 @@ impl IntoOutline for Hook {
         let mid_curve_w = o_shape.mid_curve_w();
         let mid_curve_h = o_shape.mid_curve_h();
 
-        let tip_r_fact = self.hook_tip_r_fact.unwrap_or(1.);
+        let tip_r_fact = self.hook_tip_r_fact.unwrap_or(1.0.into());
         let tip_width = self.hook_tip_width.unwrap_or(1.);
 
         let y_hi = y + ry;

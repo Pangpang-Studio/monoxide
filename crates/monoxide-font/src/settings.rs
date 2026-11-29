@@ -21,53 +21,102 @@ use monoxide_script::EvalSettings;
 /// * descender <= y <= ascender := 1 + descender
 ///
 /// See: <http://designwithfontforge.com/en-US/The_EM_Square.html>
-#[derive(Clone, Debug)]
-pub struct FontParamSettings {
-    pub width: f64,
-    pub x_height: f64,
-    pub descender: f64,
-    pub cap_height: f64,
+#[derive(Clone, Copy, Debug)]
+pub struct FontParamSettings<T = f64> {
+    pub width: T,
+    pub x_height: T,
+    pub descender: T,
+    pub cap_height: T,
 
     /// Primary stroke width.
-    pub stroke_width: f64,
+    pub stroke_width: T,
 
     /// Overshoot factor for arcs.
     /// For vertical overshoot, this is the ratio between the overshoot and the
     /// x-height; for horizontal overshoot, this is the ratio between the
     /// overshoot and the width between the left and right side bearings.
     /// See: <http://designwithfontforge.com/en-US/Creating_o_and_n.html>
-    pub overshoot: f64,
+    pub overshoot: T,
 
     /// Primary side bearing, a.k.a. the horizontal margin of glyphs.
-    pub side_bearing: f64,
+    pub side_bearing: T,
 
     /// Size of the dot in glyphs like 'i' and 'j'.
-    pub dot_size: f64,
+    pub dot_size: T,
 }
 
 /// Snapshot of the original and derived font parameters used by glyph builders.
 #[derive(Clone, Copy, Debug)]
-pub struct FontParamSettingsView {
-    pub wth: f64,
-    pub xh: f64,
-    pub cap: f64,
-    pub dsc: f64,
-    pub stw: f64,
-    pub ovf: f64,
-    pub sbl: f64,
-    pub dot: f64,
-    pub ovs: f64,
-    pub ovh: f64,
-    pub mid: f64,
-    pub mih: f64,
-    pub asc: f64,
-    pub sbr: f64,
-    pub dtr: f64,
+pub struct FontParamSettingsView<T = f64> {
+    pub wth: T,
+    pub xh: T,
+    pub cap: T,
+    pub dsc: T,
+    pub stw: T,
+    pub ovf: T,
+    pub sbl: T,
+    pub dot: T,
+    pub ovs: T,
+    pub ovh: T,
+    pub mid: T,
+    pub mih: T,
+    pub asc: T,
+    pub sbr: T,
+    pub dtr: T,
 }
 
-impl FontParamSettings {
+impl<T> FontParamSettings<T> {
+    pub(crate) fn from_values(
+        [
+            width,
+            x_height,
+            descender,
+            cap_height,
+            stroke_width,
+            overshoot,
+            side_bearing,
+            dot_size,
+        ]: [T; 8],
+    ) -> Self {
+        Self {
+            width,
+            x_height,
+            descender,
+            cap_height,
+            stroke_width,
+            overshoot,
+            side_bearing,
+            dot_size,
+        }
+    }
+
+    pub(crate) fn values(self) -> [T; 8] {
+        let Self {
+            width,
+            x_height,
+            descender,
+            cap_height,
+            stroke_width,
+            overshoot,
+            side_bearing,
+            dot_size,
+        } = self;
+        [
+            width,
+            x_height,
+            descender,
+            cap_height,
+            stroke_width,
+            overshoot,
+            side_bearing,
+            dot_size,
+        ]
+    }
+}
+macro_rules! settings_accessors { ($scalar:ty, $($qual:tt)*) => {
+impl FontParamSettings<$scalar> {
     #[must_use]
-    pub const fn view(&self) -> FontParamSettingsView {
+    pub $($qual)* fn view(&self) -> FontParamSettingsView<$scalar> {
         FontParamSettingsView {
             wth: self.wth(),
             xh: self.xh(),
@@ -88,83 +137,86 @@ impl FontParamSettings {
     }
 
     /// The full width of a half-width character.
-    pub const fn wth(&self) -> f64 {
+    pub $($qual)* fn wth(&self) -> $scalar {
         self.width
     }
 
     /// The x-height.
-    pub const fn xh(&self) -> f64 {
+    pub $($qual)* fn xh(&self) -> $scalar {
         self.x_height
     }
 
     /// The cap height.
-    pub const fn cap(&self) -> f64 {
+    pub $($qual)* fn cap(&self) -> $scalar {
         self.cap_height
     }
 
     /// The descender.
     ///
     /// NOTE: This is usually a negative value.
-    pub const fn dsc(&self) -> f64 {
+    pub $($qual)* fn dsc(&self) -> $scalar {
         self.descender
     }
 
     /// The primary stroke width.
-    pub const fn stw(&self) -> f64 {
+    pub $($qual)* fn stw(&self) -> $scalar {
         self.stroke_width
     }
 
     /// The overshoot factor for arcs.
-    pub const fn ovf(&self) -> f64 {
+    pub $($qual)* fn ovf(&self) -> $scalar {
         self.overshoot
     }
 
     /// The left side bearing.
-    pub const fn sbl(&self) -> f64 {
+    pub $($qual)* fn sbl(&self) -> $scalar {
         self.side_bearing
     }
 
     /// The dot size in glyphs like 'i' and 'j'.
-    pub const fn dot(&self) -> f64 {
+    pub $($qual)* fn dot(&self) -> $scalar {
         self.dot_size
     }
 
     /// The vertical overshoot.
-    pub const fn ovs(&self) -> f64 {
+    pub $($qual)* fn ovs(&self) -> $scalar {
         self.overshoot * self.xh()
     }
 
     /// The horizontal overshoot.
-    pub const fn ovh(&self) -> f64 {
+    pub $($qual)* fn ovh(&self) -> $scalar {
         self.overshoot * (self.sbr() - self.sbl())
     }
 
     /// The horizontal midline of a half-width character.
-    pub const fn mid(&self) -> f64 {
+    pub $($qual)* fn mid(&self) -> $scalar {
         self.wth() / 2.
     }
 
     /// The vertical midline of the letter `x`.
-    pub const fn mih(&self) -> f64 {
+    pub $($qual)* fn mih(&self) -> $scalar {
         self.xh() / 2.
     }
 
     /// The ascender.
-    pub const fn asc(&self) -> f64 {
+    pub $($qual)* fn asc(&self) -> $scalar {
         1. + self.dsc()
     }
 
     /// The right side bearing.
-    pub const fn sbr(&self) -> f64 {
+    pub $($qual)* fn sbr(&self) -> $scalar {
         self.wth() - self.sbl()
     }
 
     /// The dot radius in glyphs like 'i' and 'j'.
-    pub const fn dtr(&self) -> f64 {
+    pub $($qual)* fn dtr(&self) -> $scalar {
         self.dot() / 2.
     }
 }
 
+};}
+settings_accessors!(f64, const);
+settings_accessors!(crate::design::Scalar,);
 impl EvalSettings for FontParamSettings {
     fn mono_width(&self) -> f64 {
         self.width

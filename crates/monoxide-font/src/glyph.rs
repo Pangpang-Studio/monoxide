@@ -27,8 +27,6 @@ mod x;
 mod y;
 mod z;
 
-use monoxide_script::ast::Glyph;
-
 pub use self::{
     a::{a, a_cap},
     b::{b, b_cap},
@@ -64,7 +62,7 @@ pub use self::{
     y::{y, y_cap},
     z::{z, z_cap},
 };
-use crate::InputContext;
+use crate::design::{Glyph, InputContext};
 
 pub type GlyphFn = fn(&InputContext) -> Glyph;
 

@@ -1,8 +1,6 @@
 use std::{ops::Range, sync::Arc};
 
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, dir::Alignment, glyph::c::CShape, prelude::*, shape::Rect};
+use crate::{design::*, dir::Alignment, glyph::c::CShape, shape::Rect};
 
 pub fn l(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {
@@ -10,7 +8,7 @@ pub fn l(cx: &InputContext) -> Glyph {
     } = cx.settings().view();
 
     Glyph::builder()
-        .or_outlines(LShape::new(sbl..sbr, 0.0..cap).stroked(stw))
+        .or_outlines(LShape::new(sbl..sbr, Scalar::ZERO..cap).stroked(stw))
         .build()
 }
 
@@ -38,15 +36,15 @@ pub fn l_cap(cx: &InputContext) -> Glyph {
 }
 
 pub struct LShape {
-    pub x_range: Range<f64>,
-    pub y_range: Range<f64>,
+    pub x_range: Range<Scalar>,
+    pub y_range: Range<Scalar>,
     pub top_bar_scale: Range<f64>,
 }
 
 impl LShape {
     pub const DEFAULT_TOP_BAR_SCALE: Range<f64> = -0.85..0.;
 
-    pub fn new(x_range: Range<f64>, y_range: Range<f64>) -> Self {
+    pub fn new(x_range: Range<Scalar>, y_range: Range<Scalar>) -> Self {
         Self {
             x_range,
             y_range,

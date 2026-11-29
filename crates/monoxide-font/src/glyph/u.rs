@@ -1,15 +1,12 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::Alignment,
     glyph::{
         n::NShape,
         o::{IOShape, OCapShape},
     },
-    prelude::*,
 };
 
 pub fn u(cx: &InputContext) -> Glyph {
@@ -48,13 +45,13 @@ pub struct UCapShape {
 }
 
 impl UCapShape {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
+    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: Scalar) -> Self {
         Self {
             o_shape: OCapShape::new(center, radii, ovs),
         }
     }
 
-    pub fn with_ovh(mut self, ovh: impl Into<Option<f64>>) -> Self {
+    pub fn with_ovh(mut self, ovh: impl Into<Option<Scalar>>) -> Self {
         self.o_shape = self.o_shape.with_ovh(ovh);
         self
     }

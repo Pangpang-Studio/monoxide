@@ -1,139 +1,103 @@
-use std::{ops::Range, sync::Arc};
+use std::sync::Arc;
 
-use monoxide_script::{curve, prelude::*};
+use crate::{design::*, dir::Alignment};
 
-use crate::{InputContext, dir::Alignment, prelude::*};
-
-pub fn square_bracket_l(cx: &InputContext) -> Glyph {
-    bracket(
-        cx,
-        |xr, yr, stw| SquareBracketShape::new(xr, yr).stroked(stw),
-        1.,
-    )
+enum Side {
+    Opening,
+    Closing,
 }
-
-pub fn square_bracket_r(cx: &InputContext) -> Glyph {
-    bracket(
-        cx,
-        |xr, yr, stw| SquareBracketShape::new(xr, yr).stroked(stw),
-        -1.,
-    )
+struct Bracket {
+    x0: Scalar,
+    x1: Scalar,
+    y0: Scalar,
+    y1: Scalar,
+    stw: Scalar,
+    sign: f64,
+    alignment: Alignment,
 }
-
-struct SquareBracketShape {
-    pub xr: Range<f64>,
-    pub yr: Range<f64>,
-}
-
-impl SquareBracketShape {
-    pub fn new(xr: Range<f64>, yr: Range<f64>) -> Self {
-        Self { xr, yr }
-    }
-}
-
-impl IntoOutline for SquareBracketShape {
-    fn into_outline(self) -> Arc<OutlineExpr> {
-        let Range { start: x0, end: x1 } = self.xr;
-        let Range { start: y0, end: y1 } = self.yr;
-
-        let aln = if x0.total_cmp(&x1) == y0.total_cmp(&y1) {
-            Alignment::Right
-        } else {
-            Alignment::Left
+impl Bracket {
+    fn new(cx: &InputContext, side: Side) -> Self {
+        let FontParamSettingsView {
+            cap,
+            dsc,
+            sbl,
+            mid,
+            stw,
+            ..
+        } = cx.settings().view();
+        let (sign, alignment) = match side {
+            Side::Opening => (1., Alignment::Right),
+            Side::Closing => (-1., Alignment::Left),
         };
+        let dx = sign * (mid - sbl) * 0.75;
+        let dy = -dsc / 2.;
+        Self {
+            x0: mid - dx,
+            x1: mid + dx,
+            y0: -dy,
+            y1: cap + dy,
+            stw,
+            sign,
+            alignment,
+        }
+    }
+
+    fn square(self) -> Arc<OutlineExpr> {
+        let Self {
+            x0,
+            x1,
+            y0,
+            y1,
+            alignment,
+            stw,
+            ..
+        } = self;
         SpiroBuilder::open()
             .insts([
-                corner!(x1, y1).aligned(aln),
+                corner!(x1, y1).aligned(alignment),
                 corner!(x0, y1),
                 corner!(x0, y0),
                 corner!(x1, y0),
             ])
-            .into_outline()
+            .stroked(stw)
     }
-}
 
-pub fn round_bracket_l(cx: &InputContext) -> Glyph {
-    bracket(
-        cx,
-        |xr, yr, stw| RoundBracketShape::new(xr, yr).stroked(stw),
-        1.,
-    )
-}
-
-pub fn round_bracket_r(cx: &InputContext) -> Glyph {
-    bracket(
-        cx,
-        |xr, yr, stw| RoundBracketShape::new(xr, yr).stroked(stw),
-        -1.,
-    )
-}
-
-struct RoundBracketShape {
-    pub xr: Range<f64>,
-    pub yr: Range<f64>,
-}
-
-impl RoundBracketShape {
-    pub fn new(xr: Range<f64>, yr: Range<f64>) -> Self {
-        Self { xr, yr }
-    }
-}
-
-impl IntoOutline for RoundBracketShape {
-    fn into_outline(self) -> Arc<OutlineExpr> {
-        let Range { start: x0, end: x1 } = self.xr;
-        let Range { start: y0, end: y1 } = self.yr;
-
-        let aln = if x0.total_cmp(&x1) == y0.total_cmp(&y1) {
-            Alignment::Right
-        } else {
-            Alignment::Left
-        };
+    fn round(self) -> Arc<OutlineExpr> {
+        let Self {
+            x0,
+            x1,
+            y0,
+            y1,
+            alignment,
+            stw,
+            ..
+        } = self;
         SpiroBuilder::open()
             .insts([
-                g4!(x1, y1).aligned(aln),
+                g4!(x1, y1).aligned(alignment),
                 g4!(x0, y0.midpoint(y1)),
                 g4!(x1, y0),
             ])
-            .into_outline()
+            .stroked(stw)
     }
-}
-pub fn curly_bracket_l(cx: &InputContext) -> Glyph {
-    bracket(cx, CurlyBracketShape::new, 1.)
-}
 
-pub fn curly_bracket_r(cx: &InputContext) -> Glyph {
-    bracket(cx, CurlyBracketShape::new, -1.)
-}
-
-struct CurlyBracketShape {
-    pub xr: Range<f64>,
-    pub yr: Range<f64>,
-    pub stw: f64,
-}
-
-impl CurlyBracketShape {
-    pub fn new(xr: Range<f64>, yr: Range<f64>, stw: f64) -> Self {
-        Self { xr, yr, stw }
-    }
-}
-
-impl IntoOutline for CurlyBracketShape {
-    fn into_outline(self) -> Arc<OutlineExpr> {
-        let Range { start: x0, end: x1 } = self.xr;
-        let Range { start: y0, end: y1 } = self.yr;
-        let stw = self.stw;
-
-        let x10s = (x1 - x0).signum();
-        let y10s = (y1 - y0).signum();
-
-        let x0 = x0 - stw * x10s / 2.;
+    fn curly(self) -> Arc<OutlineExpr> {
+        let Self {
+            x0,
+            x1,
+            y0,
+            y1,
+            sign,
+            stw,
+            ..
+        } = self;
+        let x0 = x0 - stw * sign / 2.;
         let x = x0.midpoint(x1);
         let y = y0.midpoint(y1);
-        let y_tip = y1 - y10s * stw / 2.;
-        let stem_x = x + x10s * stw / 4.;
+        let y_tip = y1 - stw / 2.;
+        let stem_x = x + sign * stw / 4.;
         let lean = (x1 - x0) * 0.08;
-        let cusp = x0 + x10s * stw / 4.;
+        let cusp = x0 + sign * stw / 4.;
         let half_height = y_tip - y;
         let curl = BezierBuilder::open((x1, y_tip))
             .insts([
@@ -155,24 +119,33 @@ impl IntoOutline for CurlyBracketShape {
             .or(curl.transformed(Affine2D::reflect((x, y), (1., 0.))))
     }
 }
-
-fn bracket<S: IntoOutline>(
-    cx: &InputContext,
-    shape: impl FnOnce(Range<f64>, Range<f64>, f64) -> S,
-    fact: f64,
-) -> Glyph {
-    let FontParamSettingsView {
-        cap,
-        dsc,
-        sbl,
-        mid,
-        stw,
-        ..
-    } = cx.settings().view();
-
-    let dx = fact * (mid - sbl) * 0.75;
-    let dy = -dsc / 2.;
+pub fn square_bracket_l(cx: &InputContext) -> Glyph {
     Glyph::builder()
-        .outline(shape(mid - dx..mid + dx, -dy..cap + dy, stw))
+        .outline(Bracket::new(cx, Side::Opening).square())
+        .build()
+}
+pub fn square_bracket_r(cx: &InputContext) -> Glyph {
+    Glyph::builder()
+        .outline(Bracket::new(cx, Side::Closing).square())
+        .build()
+}
+pub fn round_bracket_l(cx: &InputContext) -> Glyph {
+    Glyph::builder()
+        .outline(Bracket::new(cx, Side::Opening).round())
+        .build()
+}
+pub fn round_bracket_r(cx: &InputContext) -> Glyph {
+    Glyph::builder()
+        .outline(Bracket::new(cx, Side::Closing).round())
+        .build()
+}
+pub fn curly_bracket_l(cx: &InputContext) -> Glyph {
+    Glyph::builder()
+        .outline(Bracket::new(cx, Side::Opening).curly())
+        .build()
+}
+pub fn curly_bracket_r(cx: &InputContext) -> Glyph {
+    Glyph::builder()
+        .outline(Bracket::new(cx, Side::Closing).curly())
         .build()
 }

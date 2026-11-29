@@ -1,12 +1,9 @@
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     glyph::{
         d::DShape,
         p::{CapBowl, PCapShape},
     },
-    prelude::*,
 };
 
 pub fn b(cx: &InputContext) -> Glyph {

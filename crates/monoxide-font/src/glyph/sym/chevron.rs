@@ -1,8 +1,6 @@
 use std::{ops::Range, sync::Arc};
 
-use monoxide_script::prelude::*;
-
-use crate::{InputContext, dir::Dir, prelude::*};
+use crate::{design::*, dir::Dir};
 
 pub fn caret(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {
@@ -52,13 +50,13 @@ fn angle_bracket(cx: &InputContext, left: bool) -> Glyph {
 /// A caret heading up, delimited within the given x and y ranges.
 #[derive(Clone, Debug)]
 pub struct Caret {
-    pub xr: Range<f64>,
-    pub yr: Range<f64>,
-    pub stw: f64,
+    pub xr: Range<Scalar>,
+    pub yr: Range<Scalar>,
+    pub stw: Scalar,
 }
 
 impl Caret {
-    pub fn new(xr: Range<f64>, yr: Range<f64>, stw: f64) -> Self {
+    pub fn new(xr: Range<Scalar>, yr: Range<Scalar>, stw: Scalar) -> Self {
         Self { xr, yr, stw }
     }
 }

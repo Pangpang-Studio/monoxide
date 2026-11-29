@@ -1,12 +1,9 @@
 use std::{ops::Range, sync::Arc};
 
-use monoxide_script::prelude::*;
-
 use crate::{
-    InputContext,
+    design::*,
     dir::Alignment,
     glyph::c::CShape,
-    prelude::*,
     shape::{Rect, Slash},
 };
 
@@ -21,7 +18,7 @@ pub fn z(cx: &InputContext) -> Glyph {
     } = cx.settings().view();
 
     Glyph::builder()
-        .or_outlines(ZShape::new(sbl..sbr, 0.0..xh, ovs, stw))
+        .or_outlines(ZShape::new(sbl..sbr, Scalar::ZERO..xh, ovs, stw))
         .build()
 }
 
@@ -36,17 +33,22 @@ pub fn z_cap(cx: &InputContext) -> Glyph {
     } = cx.settings().view();
 
     Glyph::builder()
-        .or_outlines(ZShape::new(sbl..sbr, 0.0..cap, ovs, stw))
+        .or_outlines(ZShape::new(sbl..sbr, Scalar::ZERO..cap, ovs, stw))
         .build()
 }
 
 pub struct ZShape {
     pub c_shape: CShape,
-    pub stw: Option<f64>,
+    pub stw: Option<Scalar>,
 }
 
 impl ZShape {
-    pub fn new(xr: Range<f64>, yr: Range<f64>, ovs: f64, stw: impl Into<Option<f64>>) -> Self {
+    pub fn new(
+        xr: Range<Scalar>,
+        yr: Range<Scalar>,
+        ovs: Scalar,
+        stw: impl Into<Option<Scalar>>,
+    ) -> Self {
         let (x, y) = (xr.start.midpoint(xr.end), yr.start.midpoint(yr.end));
         let (rx, ry) = (x - xr.start, y - yr.start);
         Self {
@@ -55,15 +57,15 @@ impl ZShape {
         }
     }
 
-    pub fn left(&self) -> f64 {
+    pub fn left(&self) -> Scalar {
         self.c_shape.left()
     }
 
-    pub fn right(&self) -> f64 {
+    pub fn right(&self) -> Scalar {
         self.c_shape.right()
     }
 
-    pub fn serif_len(&self) -> f64 {
+    pub fn serif_len(&self) -> Scalar {
         self.c_shape.aperture_curve_h_lo()
     }
 }

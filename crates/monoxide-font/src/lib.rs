@@ -1,5 +1,6 @@
 //! This module contains the actual font definition.
 
+mod design;
 mod dir;
 mod glyph;
 mod math;
@@ -15,30 +16,16 @@ pub struct InputContext {
     pub settings: FontParamSettings,
 }
 
-impl InputContext {
-    fn settings(&self) -> &FontParamSettings {
-        &self.settings
-    }
+pub use design::FontDesign;
+
+/// Record the current glyph definitions. Keep the returned design to produce
+/// multiple instances; recording again picks up edits in the live playground.
+pub fn font_design() -> FontDesign {
+    FontDesign::build()
 }
 
 pub fn make_font() -> FontContext {
-    let cx = InputContext {
-        settings: make_font_params(),
-    };
-
-    let mut fcx = FontContext::new(cx.settings.clone());
-
-    let space = glyph::space(&cx);
-    for &ch in glyph::WHITESPACES {
-        fcx.set_mapping(ch, space.clone());
-    }
-
-    for &(ch, gl) in glyph::GLYPH_FNS {
-        fcx.set_mapping(ch, gl(&cx));
-    }
-
-    fcx.set_tofu();
-    fcx
+    font_design().instantiate(make_font_params())
 }
 
 pub const fn make_font_params() -> FontParamSettings {
