@@ -94,3 +94,22 @@ impl Taylor2 {
             + (gx + xx * x) * x
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovers_quadratic_with_axis_interactions() {
+        let f = |[w, d, x]: [f64; 3]| {
+            Point::new(
+                50. + 3. * w - 2. * d + x * x + 7. * w * d,
+                -10. + w * w + 6. * d * d - 2. * x + 3. * w * x - 5. * d * x,
+            )
+        };
+        let fit = Taylor2::fit(|offset| f(offset.map(|x| f64::from(x) * STEP)));
+        for p in [[0.; 3], [-1., 1., -1.], [0.7, -0.4, 0.13]] {
+            assert!(fit.eval(p).distance(f(p)) < 1e-10);
+        }
+    }
+}
