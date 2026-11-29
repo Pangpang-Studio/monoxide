@@ -98,3 +98,56 @@ impl Correction {
             .sum()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use kurbo::Point;
+
+    use super::*;
+    use crate::layout::TtPoint;
+
+    #[test]
+    fn recovers_mixed_orders_and_bounds_combined_pruning_on_both_halves() {
+        let term = |[w, d, h]: [f64; 3], degree| {
+            let x = 0.2 * w * d * h + 0.2 * w * w * h * h + 3. * w * w * d * d;
+            let y = if degree == 5 {
+                2. * w * w * d * h * h
+            } else {
+                0.
+            };
+            Vec2::new(x, y)
+        };
+        let mut keys = Vec::new();
+        let mut outlines = Vec::new();
+        for w in -1..=1 {
+            for d in -1..=1 {
+                for h in -1..=1 {
+                    let key = [w, d, h];
+                    let pos = Point::new(413., -208.) + term(key.map(f64::from), 5);
+                    keys.push(key);
+                    outlines.push(vec![vec![TtPoint::new(pos, true)]]);
+                }
+            }
+        }
+        for degree in [4, 5] {
+            let stencil = Stencil::new(degree, |key| keys.iter().position(|p| *p == key).unwrap());
+            let dense = stencil.fit(&outlines, 0, 0, 0.);
+            let sparse = stencil.fit(&outlines, 0, 0, 0.5);
+            assert_eq!(sparse.retained(), if degree == 4 { 1 } else { 2 });
+            for sign in [-1., 1.] {
+                for t in [0., 0.125, 0.5, 0.8, 1.] {
+                    for w in [-1., 0.3, 1.] {
+                        for h in [-1., 0.45, 1.] {
+                            let u = [w, sign * (2. * t - 1.), h];
+                            let seam = [w, -sign, h];
+                            let expected = term(u, degree) - term(seam, degree) * (1. - t);
+                            let fitted = dense.eval(u, 1, sign * t);
+                            assert!((expected - fitted).hypot() < 1e-10);
+                            assert!((sparse.eval(u, 1, sign * t) - fitted).hypot() <= 0.5);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

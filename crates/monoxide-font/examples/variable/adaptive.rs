@@ -238,3 +238,51 @@ pub fn design(grid: &[Key], model: Model) -> Result<Design> {
         glyphs: result,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use kurbo::Point;
+
+    use super::*;
+
+    #[test]
+    fn local_fit_joins_root_and_only_changes_the_selected_half() {
+        // The global quadratic misses w²*d, while a quadratic around w=0.5
+        // captures part of it. Include a sloped split plane to check the join.
+        let mut keys = Vec::new();
+        let mut shapes = Vec::new();
+        for w in [-2, 0, 1, 2] {
+            for d in [-2, 0, 2] {
+                for h in [-2, 0, 2] {
+                    let key = [w, d, h];
+                    let [w, d, h] = normalized(key);
+                    let p = Point::new(10. + d + h + w * w * d, w * w + d * h);
+                    shapes.push(vec![vec![TtPoint::new(p, true)]]);
+                    keys.push(key);
+                }
+            }
+        }
+        let output = [[-2, 2, 2], [0, 2, 2], [1, 2, 2], [2, 2, 2]];
+        let fitted = predict(
+            &keys,
+            &shapes,
+            &output,
+            0,
+            [false, true],
+            Model {
+                degree: 2,
+                budget: 0.,
+            },
+        )
+        .0;
+        for ((outline, key), correction) in fitted.iter().zip(output).zip([0., 0., 0.375, 0.75]) {
+            let [w, _, _] = normalized(key);
+            assert!(
+                outline[0][0]
+                    .position
+                    .distance(Point::new(12. + correction, 1. + w * w))
+                    < 1e-10
+            );
+        }
+    }
+}
