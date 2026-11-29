@@ -1,88 +1,46 @@
-use std::{ops::Range, sync::Arc};
-
 use monoxide_script::prelude::*;
 
 use crate::{
     InputContext,
     dir::{Alignment, Dir},
-    math::mix,
     prelude::*,
     shape::Rect,
 };
 
 pub fn k(cx: &InputContext) -> Glyph {
+    k_with_arm_height(cx, cx.settings().xh())
+}
+
+pub fn k_cap(cx: &InputContext) -> Glyph {
+    k_with_arm_height(cx, cx.settings().cap())
+}
+
+fn k_with_arm_height(cx: &InputContext, height: f64) -> Glyph {
     let FontParamSettingsView {
         sbl,
+        mid,
         sbr,
-        xh,
-        mih,
         stw,
         cap,
         ..
     } = cx.settings().view();
 
-    let pipe = Rect::new((sbl + stw / 4., 0.), (sbl + stw / 4., cap)).aligned(Alignment::Left);
-    let chevron = Chevron::new(mix(sbr, sbl, 0.1) + stw..sbr, 0.0..xh);
-    let bar = Rect::new((sbl + stw / 4., mih), chevron.corner() + (stw, 0.));
+    let waist = height / 2.;
+    let stem = Rect::new((sbl, 0.), (sbl, cap)).aligned(Alignment::Left);
+    let bar = Rect::new((sbl, waist), (mid, waist));
+    // Follow the right edge through the fork. Both arms grow inward by one
+    // stroke width, including where the horizontal cuts meet the side bearing.
+    let arms = SpiroBuilder::open().insts([
+        corner!(sbr, 0.).aligned(Alignment::Right).heading(Dir::U),
+        corner!(mid, waist),
+        corner!(sbr, height).heading(Dir::U),
+    ]);
 
     Glyph::builder()
         .or_outlines([
-            pipe.stroked(stw).into_outline(),
-            bar.stroked(stw * 0.9).into_outline(),
-            // TODO: Find out how the scaling factors are determined.
-            chevron.stroked(stw * 0.9),
+            stem.stroked(stw).into_outline(),
+            bar.stroked(stw).into_outline(),
+            arms.stroked(stw),
         ])
         .build()
-}
-
-pub fn k_cap(cx: &InputContext) -> Glyph {
-    let FontParamSettingsView {
-        sbl, sbr, stw, cap, ..
-    } = cx.settings().view();
-
-    let pipe = Rect::new((sbl + stw / 4., 0.), (sbl + stw / 4., cap)).aligned(Alignment::Left);
-    let chevron = Chevron::new(mix(sbr, sbl, 0.1) + stw..sbr, 0.0..cap);
-    let bar = Rect::new((sbl + stw / 4., cap / 2.), chevron.corner() + (stw, 0.));
-
-    Glyph::builder()
-        .or_outlines([
-            pipe.stroked(stw).into_outline(),
-            bar.stroked(stw * 0.9).into_outline(),
-            // TODO: Find out how the scaling factors are determined.
-            chevron.stroked(stw * 0.9),
-        ])
-        .build()
-}
-
-#[derive(Clone, Debug)]
-pub struct Chevron {
-    pub xr: Range<f64>,
-    pub yr: Range<f64>,
-}
-
-impl Chevron {
-    pub fn new(xr: Range<f64>, yr: Range<f64>) -> Self {
-        Self { xr, yr }
-    }
-
-    pub const fn corner(&self) -> Point2D {
-        let Range { start: y0, end: y1 } = self.yr;
-        Point2D::new(self.xr.start, y0.midpoint(y1))
-    }
-}
-
-impl IntoOutline for Chevron {
-    fn into_outline(self) -> Arc<OutlineExpr> {
-        let Range { start: x0, end: x1 } = self.xr;
-        let Range { start: y0, end: y1 } = self.yr;
-
-        SpiroBuilder::open()
-            .insts([
-                corner!(x1, y0).aligned(Alignment::Right).heading(Dir::U),
-                corner!(x0, y0.midpoint(y1)).aligned(Alignment::Left),
-                corner!(x1, y1).aligned(Alignment::Right).heading(Dir::D),
-            ])
-            .build()
-            .into_outline()
-    }
 }
