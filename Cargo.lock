@@ -1412,9 +1412,12 @@ dependencies = [
  "dioxus-devtools",
  "itertools",
  "kurbo",
+ "linesweeper",
  "monoxide-curves",
  "monoxide-script",
  "monoxide-spiro",
+ "serde",
+ "serde_json",
  "snapbox",
  "tokio",
 ]
