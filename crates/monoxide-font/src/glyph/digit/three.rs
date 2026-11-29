@@ -6,7 +6,7 @@ use crate::{
     InputContext,
     dir::{Alignment, Dir},
     glyph::{
-        digit::eight::EightShape,
+        digit::eight::TOP_BOWL_FRACTION,
         o::{IOShape, OCapShape},
     },
     math::mix,
@@ -33,8 +33,6 @@ pub struct ThreeShape<O = OCapShape> {
 }
 
 impl ThreeShape {
-    pub const TOP_BOWL_FACT: f64 = EightShape::TOP_CIRCLE_FACT;
-
     pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
         Self {
             o_shape: OCapShape::new(center, radii, ovs),
@@ -53,7 +51,7 @@ impl IntoOutlines for ThreeShape {
         let end_curve_h = mix(o_shape.end_curve_h(), ry, 0.1);
         let mid_curve_h = o_shape.mid_curve_h() / 6.;
 
-        let top_fact = Self::TOP_BOWL_FACT;
+        let top_fact = TOP_BOWL_FRACTION;
         let top_ratio = top_fact / (1. - top_fact);
         let end_curve_h_top = end_curve_h * top_fact;
         let end_curve_h_bot = end_curve_h - end_curve_h_top;

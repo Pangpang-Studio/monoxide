@@ -1,91 +1,49 @@
-use std::sync::Arc;
+use monoxide_script::{curve, prelude::*};
 
-use monoxide_script::prelude::*;
-
-use crate::{
-    InputContext,
-    dir::{Alignment, Dir},
-    glyph::{
-        c::CShape,
-        o::{IOShape, OCapShape},
-    },
-    prelude::*,
-    shape::Rect,
-};
+use crate::{InputContext, dir::Alignment, prelude::*, shape::Rect};
 
 pub fn two(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {
         sbl,
         sbr,
-        stw,
-        cap,
         mid,
+        cap,
         ovs,
+        stw,
         ..
     } = cx.settings().view();
+    let half = stw / 2.;
+    let rx = mid - sbl - half;
+    let top = cap + ovs - half;
+    let spring = cap * 0.75;
+    let right = mid + rx;
+    let left = mid - rx;
 
-    let hook = Hook::new((mid, cap / 2.), (mid - sbl, cap / 2.), ovs, stw);
+    // Seat the end of the diagonal inside the bar, with the outside corner
+    // of its butt cap exactly at the bar's top-left corner.
+    let diagonal = Point2D::new(1.46 * rx, 0.40 * cap).to_vec2();
+    let foot = Point2D::new(sbl, stw) - diagonal.normalize().turn_90() * half;
+    let knee = foot + diagonal;
+    let hook = BezierBuilder::open((left, spring))
+        .insts([
+            curve!(
+                (left, top - 0.36 * (top - spring)),
+                (mid - 0.55 * rx, top),
+                (mid, top)
+            ),
+            curve!(
+                (mid + 0.55 * rx, top),
+                (right, top - 0.4 * (top - spring)),
+                (right, spring)
+            ),
+            curve!((right, spring - cap * 0.12), knee + diagonal * 0.22, knee),
+            bline!(foot),
+        ])
+        .stroked(stw);
     let bar = Rect::new((sbl, 0.), (sbr, 0.))
         .aligned(Alignment::Right)
         .stroked(stw);
-
     Glyph::builder()
-        .or_outlines([hook.into_outline(), bar.into_outline()])
+        .or_outlines([hook, bar.into_outline()])
         .build()
-}
-
-struct Hook {
-    o_shape: OCapShape,
-    stw: f64,
-}
-
-impl Hook {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64, stw: f64) -> Self {
-        Self {
-            o_shape: OCapShape::new(center, radii, ovs),
-            stw,
-        }
-    }
-}
-
-impl IntoOutline for Hook {
-    fn into_outline(self) -> Arc<OutlineExpr> {
-        let stw = self.stw;
-        let o_shape = self.o_shape;
-        let Point2D { x, y } = o_shape.center();
-        let Point2D { x: rx, y: ry } = o_shape.radii();
-        let ovs = o_shape.ovs();
-
-        let left = o_shape.left();
-        let left1 = x - rx;
-        let right1 = x + rx;
-        let y_hi = y + ry;
-        let y_lo = y - ry;
-
-        let hook_h = CShape::from(o_shape).aperture_curve_h();
-
-        SpiroBuilder::open()
-            .insts([
-                // Top arc
-                g4!(left, y_hi - hook_h)
-                    .width(1.)
-                    .heading(Dir::U)
-                    .aligned(Alignment::Left),
-                g4!(x, y_hi + ovs).heading(Dir::L),
-                g4!(right1, y_hi - hook_h)
-                    .width(1.1)
-                    .heading(Dir::D)
-                    .aligned(Alignment::Left),
-                // Midpoint
-                flat!(x, y_lo + y * 0.7)
-                    .width(1.1)
-                    .aligned(Alignment::Middle),
-                // Bottom arc
-                corner!(left1, y_lo + stw)
-                    .width(1.)
-                    .heading(Dir::D)
-                    .aligned(Alignment::Right),
-            ])
-            .stroked(stw)
-    }
 }

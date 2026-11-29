@@ -1,143 +1,64 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
+use monoxide_script::{curve, prelude::*};
 
-use crate::{
-    InputContext,
-    dir::{Alignment, Dir},
-    glyph::{
-        c::CShape,
-        o::{IOShape, OCapShape, OShape},
-    },
-    prelude::*,
-};
+use crate::{InputContext, prelude::*};
 
 pub fn s(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {
         mid,
         mih,
-        ovs,
-        sbl,
         stw,
+        sbl,
+        ovs,
         ..
     } = cx.settings().view();
+    let rx = mid - sbl - stw / 2.;
+    let ry = mih + ovs - stw / 2.;
+    let p = |u, v| (mid + u * rx, mih + v * ry);
 
-    Glyph::builder()
-        .outline(HookedSShape::new((mid, mih), (mid - sbl, mih), ovs).stroked(stw))
-        .build()
+    // The short vertical terminal distinguishes the lowercase s. Its corner
+    // leads into a continuous curve through the waist and lower bowl.
+    let spine = BezierBuilder::open(p(0.81, 0.44)).insts([
+        bline!(p(0.81, 0.73)),
+        curve!(p(0.54, 0.94), p(0.20, 1.), p(-0.02, 1.)),
+        curve!(p(-0.56, 1.), p(-0.93, 0.81), p(-0.93, 0.53)),
+        curve!(p(-0.93, -0.23), p(1., 0.23), p(1., -0.52)),
+        curve!(p(1., -0.83), p(0.61, -1.), p(0., -1.)),
+        curve!(p(-0.55, -1.), p(-1., -0.79), p(-1., -0.53)),
+    ]);
+    Glyph::builder().outline(spine.stroked(stw)).build()
 }
 
 pub fn s_cap(cx: &InputContext) -> Glyph {
-    let FontParamSettingsView {
-        mid,
-        ovs,
-        sbl,
-        stw,
-        cap,
-        ..
-    } = cx.settings().view();
-
+    let params = cx.settings().view();
     Glyph::builder()
-        .outline(SShape::new((mid, cap / 2.), (mid - sbl, cap / 2.), ovs).stroked(stw))
+        .outline(capital_s(&params, params.cap / 2.))
         .build()
 }
 
-struct HookedSShape {
-    pub o_shape: OShape,
-}
+/// The dollar shares the capital S spine, compressed vertically between its
+/// ticks.
+pub(super) fn capital_s(params: &FontParamSettingsView, half_height: f64) -> Arc<OutlineExpr> {
+    let FontParamSettingsView {
+        mid,
+        cap,
+        sbl,
+        stw,
+        ovs,
+        ..
+    } = *params;
+    let rx = mid - sbl - stw / 2.;
+    let ry = half_height + ovs - stw / 2.;
+    let p = |u, v| (mid + u * rx, cap / 2. + v * ry);
 
-impl HookedSShape {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
-        Self {
-            o_shape: OShape::new(center, radii, ovs),
-        }
-    }
-}
-
-impl IntoOutline for HookedSShape {
-    fn into_outline(self) -> Arc<OutlineExpr> {
-        let o_shape = self.o_shape;
-        let Point2D { x, y } = o_shape.center();
-        let Point2D { x: rx, y: ry } = o_shape.radii();
-        let ovs = o_shape.ovs();
-
-        let mid_curve_w = o_shape.mid_curve_w();
-        let mid_curve_h = o_shape.mid_curve_h();
-
-        let c_shape = CShape { o_shape };
-        let aperture_curve_h_hi = c_shape.aperture_curve_h_hi();
-
-        let y_hi = y + ry;
-        let y_lo = y - ry;
-
-        SpiroBuilder::open()
-            .insts([
-                // Top arc
-                g4!(x + mid_curve_w, y_hi - aperture_curve_h_hi * 0.75),
-                corner!(x + mid_curve_w, y_hi - mid_curve_h * 0.8),
-                g4!(x, y_hi + ovs).heading(Dir::L),
-                g4!(x - mid_curve_w, y_hi - mid_curve_h * 0.8).aligned(Alignment::Right),
-                // Midpoint
-                g4!(x, y).aligned(Alignment::Middle),
-                // Bottom arc
-                g4!(x + mid_curve_w, y_lo + mid_curve_h * 0.8).aligned(Alignment::Left),
-                g4!(x, y_lo - ovs).heading(Dir::L).aligned(Alignment::Left),
-                g4!(x - mid_curve_w, y_lo + mid_curve_h * 0.75).aligned(0.1),
-                g4!(x - rx, y_lo + mid_curve_h * 1.75)
-                    .heading(Dir::U)
-                    .aligned(0.15),
-            ])
-            .into_outline()
-    }
-}
-
-pub struct SShape<O = OCapShape> {
-    pub o_shape: O,
-}
-
-impl SShape {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
-        Self {
-            o_shape: OCapShape::new(center, radii, ovs),
-        }
-    }
-}
-
-impl IntoOutline for SShape {
-    fn into_outline(self) -> Arc<OutlineExpr> {
-        let o_shape = self.o_shape;
-        let Point2D { x, y } = o_shape.center();
-        let Point2D { y: ry, .. } = o_shape.radii();
-        let ovs = o_shape.ovs();
-
-        let left = o_shape.left();
-        let right = o_shape.right();
-        let y_hi = y + ry;
-        let y_lo = y - ry;
-
-        let hook_h = CShape::from(o_shape).aperture_curve_h();
-
-        SpiroBuilder::open()
-            .insts([
-                // Top arc
-                g4!(right, y_hi - hook_h)
-                    .heading(Dir::U)
-                    .aligned(Alignment::Right),
-                g4!(x, y_hi + ovs).heading(Dir::L).aligned(Alignment::Right),
-                g4!(left, y_hi - hook_h)
-                    .heading(Dir::D)
-                    .width(1.)
-                    .aligned(Alignment::Right),
-                // Midpoint
-                g4!(x, y).width(1.1).aligned(Alignment::Middle),
-                // Bottom arc
-                g4!(right, y_lo + hook_h)
-                    .heading(Dir::D)
-                    .width(1.)
-                    .aligned(Alignment::Left),
-                g4!(x, y_lo - ovs).heading(Dir::L).aligned(Alignment::Left),
-                g4!(left, y_lo + hook_h).heading(Dir::U).aligned(0.25),
-            ])
-            .into_outline()
-    }
+    BezierBuilder::open(p(0.96, 0.55))
+        .insts([
+            curve!(p(0.96, 0.80), p(0.56, 1.), p(0., 1.)),
+            curve!(p(-0.57, 1.), p(-0.98, 0.81), p(-0.98, 0.54)),
+            curve!(p(-0.98, -0.02), p(1., 0.02), p(1., -0.54)),
+            curve!(p(1., -0.81), p(0.56, -1.), p(0., -1.)),
+            curve!(p(-0.55, -1.), p(-1., -0.80), p(-1., -0.54)),
+        ])
+        .stroked(stw)
 }
