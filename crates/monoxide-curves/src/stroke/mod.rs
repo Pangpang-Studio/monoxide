@@ -13,6 +13,7 @@ use crate::{
 
 mod cap;
 mod offset;
+mod sweep;
 mod widths;
 
 fn ensure_single_piece(curve: &[SpiroCp]) -> Result<()> {
@@ -326,6 +327,41 @@ mod tests {
         );
         curve.segments.clear();
         assert!(stroke_bezier(&curve, 0.04, &mut ()).is_empty());
+    }
+
+    #[test]
+    fn a_wide_circular_stroke_fills_its_counter() {
+        let path = kurbo::Circle::new(Point::ORIGIN, 0.1).to_path(1e-6);
+        let circle = CubicBezier::from_kurbo(&path);
+        for curve in [&circle, &circle.reversed()] {
+            for (width, contours, center_winding) in [(0.1, 2, 0), (0.3, 1, -1)] {
+                let outline = stroke_bezier(curve, width, &mut ());
+                let winding = |p| outline.iter().map(|c| c.to_kurbo().winding(p)).sum::<i32>();
+                assert_eq!(winding(Point::ORIGIN), center_winding);
+                assert_eq!(outline.len(), contours);
+                assert_eq!(winding((0.1, 0.).into()), -1);
+                assert_eq!(winding((0.3, 0.).into()), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_stroke_beyond_the_center_of_a_bend_keeps_its_hole() {
+        use SpiroCpTy::G4;
+        let mut curve = SpiroCurve::from(vec![
+            G4.at((0.1, 0.)),
+            G4.at((0., 0.1)),
+            G4.at((-0.1, 0.)),
+            G4.at((0., -0.1)),
+        ]);
+        // Both edges pass the center. Their distances from it are 0.1 and 0.2.
+        curve.alignment.insert(0, 3.);
+        let outline = stroke_spiro(&curve, 0.1, &mut ()).unwrap();
+        let winding = |p| outline.iter().map(|c| c.to_kurbo().winding(p)).sum::<i32>();
+        assert_eq!(outline.len(), 2);
+        assert_eq!(winding(Point::ORIGIN), 0);
+        assert_eq!(winding((0.15, 0.).into()), -1);
+        assert_eq!(winding((0.25, 0.).into()), 0);
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! Fit the two edges from samples of the solved centerline. Distances across
 //! a stroke are measured on the local normal, in font em units.
 
-use kurbo::{CubicBez, ParamCurve, ParamCurveArclen, ParamCurveDeriv, PathSeg, Point, Vec2};
+use kurbo::{
+    BezPath, CubicBez, ParamCurve, ParamCurveArclen, ParamCurveDeriv, PathSeg, Point, Vec2,
+};
 
 use super::cap::{Cap, cut_edge};
 use crate::{CubicBezier, CubicSegment, cube::unit_tangent, debug::CurveDebugger};
@@ -164,6 +166,7 @@ pub(super) fn outline(
             Some((start, end, first..=last))
         })
         .collect();
+    let mut folded_ink = BezPath::new();
     let mut sides: [Option<CubicBezier>; 2] = [None, None];
     for (i, (start, end, range)) in spans.iter().enumerate() {
         let prev = if i == 0 && closed {
@@ -210,14 +213,22 @@ pub(super) fn outline(
             }
         }
 
-        for (side, mut edge) in edges.into_iter().enumerate() {
-            if start_heading.is_some() || end_heading.is_some() {
+        if start_heading.is_some() || end_heading.is_some() {
+            for edge in &mut edges {
                 cut_edge(
-                    &mut edge,
+                    edge,
                     Cap::new(start.point, incoming, start_heading),
                     Cap::new(end.point, -outgoing, end_heading),
                 );
             }
+        }
+        if segments[range.clone()]
+            .iter()
+            .any(|s| !matches!(s, PathSeg::Line(_)))
+        {
+            super::sweep::collect_folded_ink(&edges, &mut folded_ink);
+        }
+        for (side, edge) in edges.into_iter().enumerate() {
             if side == 1 {
                 dbg.line(first.start(), edge.start, format_args!(""));
             }
@@ -259,21 +270,5 @@ pub(super) fn outline(
         }
     }
 
-    // Remove self-crossings in tight turns and figure eights. Linesweeper
-    // uses the opposite winding convention to our font contours.
-    let path = outlines
-        .iter()
-        .flat_map(|c| c.to_kurbo().reverse_subpaths())
-        .collect();
-    let topology = linesweeper::topology::Topology::from_path(&path, ACCURACY * 0.1)
-        .expect("stroke boundaries are closed");
-    if topology.has_normal_contours(()) {
-        outlines
-    } else {
-        topology
-            .contours(|w| *w > 0)
-            .contours()
-            .map(|c| CubicBezier::from_kurbo(&c.path.reverse_subpaths()))
-            .collect()
-    }
+    super::sweep::filled_contours(outlines, &folded_ink)
 }
