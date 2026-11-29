@@ -20,6 +20,9 @@ pub(super) fn solve_stroke_attrs(
     indices: &[usize],
     segment_lengths: &[f64],
 ) -> SolvedStrokeAttrs {
+    // Each entry measures the outgoing span of one authored knot. On an
+    // open path the last knot is already at segment_lengths.len(), so its
+    // span has length zero. On a closed path it extends to the seam.
     let span_lengths: Vec<f64> = indices
         .iter()
         .enumerate()

@@ -66,10 +66,15 @@ impl Cap {
             if self.distance(seg.start()) >= -super::offset::ACCURACY * 0.01 {
                 return Some((i, 0.));
             }
-            // A cubic can enter and leave the kept side while both endpoints
-            // lie outside. Project its derivative onto the cut normal. Its
-            // roots split the segment wherever signed distance changes
-            // direction. The common factor of three drops out of the roots.
+            // A cubic can cross the cut twice with both endpoints outside.
+            // Find where its signed distance D(t) stops increasing or
+            // decreasing so that the first crossing gets its own bracket.
+            //
+            // The derivative of a cubic uses its three control-polygon
+            // edges. Project them onto the cut normal to get d0, d1, d2.
+            //
+            //   D'(t)/3 = (1-t)² d0 + 2t(1-t) d1 + t² d2
+            //           = d0 + 2(d1-d0)t + (d0-2d1+d2)t².
             let mut extrema = if let PathSeg::Cubic(c) = seg {
                 let d0 = (c.p1 - c.p0).dot(self.normal);
                 let d1 = (c.p2 - c.p1).dot(self.normal);
@@ -156,7 +161,9 @@ pub(super) fn cut_edge(edge: &mut CubicBezier, start: Cap, end: Cap) {
             *p = end.project(*p);
         }
     } else {
-        // The two cuts meet inside the ribbon and consume this entire side.
+        // The cuts leave no interval of this edge to retain. This can happen
+        // on the inside of a sharp join. Collapse the side to the point where
+        // the cut lines meet, keeping its start if the lines are parallel.
         edge.start = start
             .line()
             .crossing_point(end.line())

@@ -4,11 +4,8 @@
 //! cubic segments for one span. Width, alignment, and cut headings belong to
 //! the authored knots, so we keep their locations in the solved path.
 //!
-//! First resolve the width and alignment at each knot by centerline distance.
-//! Within each span, fit the left and right offset edges, then cut them at the
-//! ends or joins. Finally resolve overlaps between the assembled edges into
-//! ink and counters. Direct Bézier input enters the same fitter with one span
-//! per segment and a constant width.
+//! Both entry points fit offset edges to this centerline, cut them at the
+//! joins and caps, and resolve the resulting contours into ink and counters.
 
 use kurbo::{ParamCurve, ParamCurveArclen, PathSeg};
 use monoxide_spiro::{SpiroCp, SpiroCpTy};
@@ -57,6 +54,8 @@ pub fn stroke_spiro(
     let [cubic] = &cubics[..] else {
         return Err(Error::SpiroBroken);
     };
+    // indices[i] is the first solved segment leaving authored knot i.
+    // For example, markers 0, 3 give the first span segments 0, 1, and 2.
     let mut indices: Vec<_> = markers.into_iter().map(|k| k.segment_index).collect();
     if !cubic.closed {
         // Spiro emits markers only for the starts of segments.
@@ -95,6 +94,8 @@ pub fn stroke_bezier(
     dbg: &mut impl CurveDebugger,
 ) -> Vec<CubicBezier> {
     let mut segments: Vec<_> = curve.segment_iter().map(PathSeg::from).collect();
+    // A closed Bézier path can leave the last straight edge implicit. The
+    // fitter needs that edge's length and tangent at the closing join.
     if curve.closed
         && let Some(last) = segments.last()
         && last.end() != curve.start

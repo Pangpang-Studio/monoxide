@@ -18,9 +18,8 @@ fn resolved_area(path: &BezPath) -> bool {
 /// passes the center of curvature, part of the span winds the other way. Save
 /// that ink before adjoining spans can cancel it and leave a false counter.
 pub(super) fn collect_folded_ink(edges: &[CubicBezier; 2], ink: &mut BezPath) {
-    // Close just this span across its two cut lines. Walking out on the left
-    // and back on the right gives ordinary ink negative winding here. The
-    // positive-winding regions are the parts swept backward around a bend.
+    // Left edge forward and right edge backward give ordinary ink negative
+    // winding in font coordinates. A positive region here is a fold.
     let mut span = edges[0].to_kurbo();
     let right = edges[1].reversed();
     span.line_to(right.start);

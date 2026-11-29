@@ -100,24 +100,49 @@ impl Edge {
             velocity / speed
         };
         let normal = tan.turn_90();
-        // Both sides use the left normal. With alignment 0.25, side 0 is a
-        // quarter width to the left and side 1 is three quarters to the right.
+        // For a stroke running to the right, the left normal points up.
+        // Take a width of 4 and an alignment of 0.25.
+        //
+        //   left edge   +1   *  side 0
+        //   centerline   0   +----> tangent
+        //                    |
+        //                    |
+        //   right edge  -3   *  side 1
+        //
+        // Both distances use the same normal. Subtracting one whole width
+        // to reach side 1 also works when both edges lie on the same side.
         let alignment = section.alignment - self.side;
         let offset = section.width * alignment;
         let point = seg.eval(t) + normal * offset;
 
-        // For center C, left normal N, and signed offset d, the edge is C + dN.
-        // Its derivative is C' + d'N + dN'. The first correction follows the
-        // taper. Width and alignment are each linear in u, so differentiating
-        // their product needs both slopes and du/dt = speed / segment length.
+        // We need the tangent to the offset edge for the Bézier fit. Write C
+        // for the centerline, N for its unit left normal, and d for the signed
+        // side offset. Primes below are derivatives in the Bézier parameter t.
+        //
+        //   edge  = C  + d N
+        //   edge' = C' + d' N + d N'
+        //
+        // The d' term follows the taper. Let w and a be width and alignment,
+        // and Δw and Δa their changes over this segment. Both vary linearly
+        // with the fraction u of arc length traveled, so the product rule gives
+        //
+        //   d     = w (a - side)
+        //   dd/du = Δw (a - side) + w Δa
+        //   d'    = (dd/du) (du/dt), where du/dt = |C'| / segment length.
         let du = speed / self.length;
         let d_offset = du
             * ((self.end.width - self.start.width) * alignment
                 + section.width * (self.end.alignment - self.start.alignment));
-        // The second correction follows the bend. Only the component of
-        // acceleration across the tangent turns it. Dividing by speed gives
-        // the unit tangent's rotation rate. Rotate its derivative through
-        // 90° to get N'. Matching this edge tangent avoids loops at extrema.
+        // The N' term follows the bend. Write C' = speed * T, with T the
+        // unit tangent. Differentiating and taking the component along N
+        // eliminates the change in speed.
+        //
+        //   C'' · N = speed * (T' · N)
+        //   T'      = N * (C'' · N) / speed
+        //
+        // Here C'' · N is the signed cross product T × C''. Rotate T' by
+        // the same quarter turn as T to get N'. If the parameter stalls,
+        // keep the limiting tangent for the position and use zero for d_tan.
         let d_tan = if speed > 0. {
             normal * (tan.cross(acceleration) / speed)
         } else {
@@ -167,13 +192,15 @@ pub(super) fn outline(
     closed: bool,
     dbg: &mut impl CurveDebugger,
 ) -> Vec<CubicBezier> {
-    // Skip empty spans before finding adjacent tangents, including at the seam.
+    // Repeat the first knot just past the last segment so the closing span
+    // uses the same half-open index range as every other span.
     if closed && let Some(&first) = knots.first() {
         knots.push(Knot {
             segment: segments.len(),
             ..first
         });
     }
+    // Skip empty spans before finding adjacent tangents, including at the seam.
     let spans: Vec<_> = knots
         .array_windows()
         .filter_map(|&[start, end]| {
@@ -213,9 +240,8 @@ pub(super) fn outline(
             segments: vec![],
             closed: false,
         });
-        // A taper can cross several fitted centerline segments. Give each
-        // segment its share of the span's profile by distance, so splitting
-        // a centerline into more cubics preserves the taper.
+        // Splitting a span into cubics must preserve the taper. Each cubic
+        // gets only the part of the profile covered by its arc length.
         let length: f64 = lengths[range.clone()].iter().sum();
         let mut distance = 0.;
         for j in range.clone().filter(|&j| lengths[j] > 0.) {
@@ -235,6 +261,8 @@ pub(super) fn outline(
             }
         }
 
+        // A cut can remove several fitted pieces. Apply it to the whole span
+        // while its two endpoints still identify the authored cut lines.
         if start_heading.is_some() || end_heading.is_some() {
             for edge in &mut edges {
                 cut_edge(
@@ -263,6 +291,7 @@ pub(super) fn outline(
                 .segments
                 .last()
                 .map_or(path.start, CubicSegment::last_point);
+            // Distinct endpoints at a bevel form the two ends of its flat face.
             if tip.distance(edge.start) > ACCURACY * 0.01 {
                 path.segments.push(CubicSegment::Line(edge.start));
             }
