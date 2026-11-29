@@ -37,8 +37,10 @@ impl Stencil {
             for (pi, point) in contour.iter().enumerate() {
                 let polynomial = Taylor2::fit(|offset| samples[&offset][ci][pi].position);
                 for (master, coord) in result.iter_mut().zip(grid) {
-                    master[ci][pi] =
-                        TtPoint::new(polynomial.eval(coord.map(f64::from)), point.on_curve);
+                    master[ci][pi] = TtPoint::new(
+                        polynomial.eval(coord.map(|v| f64::from(v) / STEP)),
+                        point.on_curve,
+                    );
                 }
             }
         }
@@ -46,7 +48,7 @@ impl Stencil {
     }
 }
 
-struct Taylor2 {
+pub(super) struct Taylor2 {
     origin: Point,
     gradient: [Vec2; 3],
     half_diagonal: [Vec2; 3],
@@ -54,7 +56,9 @@ struct Taylor2 {
 }
 
 impl Taylor2 {
-    fn fit(point: impl Fn([i8; 3]) -> Point) -> Self {
+    /// The stencil has unit spacing in each local axis. Convert the target
+    /// location to this coordinate system before evaluating the polynomial.
+    pub(super) fn fit(point: impl Fn([i8; 3]) -> Point) -> Self {
         let origin = point([0; 3]);
         let axial: [_; 3] = array::from_fn(|axis| {
             let mut offset = [0; 3];
@@ -62,10 +66,7 @@ impl Taylor2 {
             let plus = point(offset) - origin;
             offset[axis] = -1;
             let minus = point(offset) - origin;
-            (
-                (plus - minus) / (2. * STEP),
-                (plus + minus) / (2. * STEP * STEP),
-            )
+            ((plus - minus) * 0.5, (plus + minus) * 0.5)
         });
         let mixed = [(0, 1), (0, 2), (1, 2)].map(|(i, j)| {
             let at = |a, b| {
@@ -74,7 +75,7 @@ impl Taylor2 {
                 offset[j] = b;
                 point(offset)
             };
-            ((at(1, 1) - at(1, -1)) - (at(-1, 1) - at(-1, -1))) / (4. * STEP * STEP)
+            ((at(1, 1) - at(1, -1)) - (at(-1, 1) - at(-1, -1))) * 0.25
         });
         Self {
             origin,
@@ -84,7 +85,7 @@ impl Taylor2 {
         }
     }
 
-    fn eval(&self, [w, d, x]: [f64; 3]) -> Point {
+    pub(super) fn eval(&self, [w, d, x]: [f64; 3]) -> Point {
         let [gw, gd, gx] = self.gradient;
         let [ww, dd, xx] = self.half_diagonal;
         let [wd, wx, dx] = self.mixed;
@@ -109,7 +110,7 @@ mod tests {
         };
         let fit = Taylor2::fit(|offset| f(offset.map(|x| f64::from(x) * STEP)));
         for p in [[0.; 3], [-1., 1., -1.], [0.7, -0.4, 0.13]] {
-            assert!(fit.eval(p).distance(f(p)) < 1e-10);
+            assert!(fit.eval(p.map(|v| v / STEP)).distance(f(p)) < 1e-10);
         }
     }
 }

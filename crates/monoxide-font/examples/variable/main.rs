@@ -1,6 +1,8 @@
 //! Sample the source design and give all masters of each glyph one point
 //! layout. Run tools/variable_font.py to package the result as an experimental
 //! TTF.
+mod adaptive;
+mod higher_order;
 mod layout;
 mod taylor;
 
@@ -98,40 +100,39 @@ fn pieces<'a>(expr: &'a OutlineExpr, out: &mut Vec<&'a OutlineExpr>) {
     }
 }
 
-fn layout_glyph(
-    sources: &[eval::SerializedFontContext],
-    id: usize,
-) -> Result<Vec<layout::Outline>> {
-    let mut masters = Vec::new();
-    for source in sources {
-        let SerializedGlyphKind::Simple(exprs) = &source.glyph_list[id].kind else {
-            anyhow::bail!("compound glyph");
-        };
-        let mut operands = Vec::new();
-        for expr in exprs {
-            let mut leaves = Vec::new();
-            pieces(expr, &mut leaves);
-            let union = leaves.len() > 1;
-            for leaf in leaves {
-                let mut contours = Vec::new();
-                eval::eval_outline(leaf, &mut contours, &mut ())?;
-                if union {
-                    let path = contours.iter().flat_map(CubicBezier::to_kurbo).collect();
-                    contours = binary_op(
-                        &path,
-                        &kurbo::BezPath::new(),
-                        FillRule::NonZero,
-                        BinaryOp::Union,
-                    )?
-                    .contours()
-                    .map(|c| CubicBezier::from_kurbo(&c.path.reverse_subpaths()))
-                    .collect();
-                }
-                operands.push(contours);
+type Operands = Vec<Vec<CubicBezier>>;
+
+fn eval_operands(source: &eval::SerializedFontContext, id: usize) -> Result<Operands> {
+    let SerializedGlyphKind::Simple(exprs) = &source.glyph_list[id].kind else {
+        anyhow::bail!("compound glyph");
+    };
+    let mut operands = Vec::new();
+    for expr in exprs {
+        let mut leaves = Vec::new();
+        pieces(expr, &mut leaves);
+        let union = leaves.len() > 1;
+        for leaf in leaves {
+            let mut contours = Vec::new();
+            eval::eval_outline(leaf, &mut contours, &mut ())?;
+            if union {
+                let path = contours.iter().flat_map(CubicBezier::to_kurbo).collect();
+                contours = binary_op(
+                    &path,
+                    &kurbo::BezPath::new(),
+                    FillRule::NonZero,
+                    BinaryOp::Union,
+                )?
+                .contours()
+                .map(|c| CubicBezier::from_kurbo(&c.path.reverse_subpaths()))
+                .collect();
             }
+            operands.push(contours);
         }
-        masters.push(operands);
     }
+    Ok(operands)
+}
+
+fn layout_glyph(masters: &[Operands]) -> Result<Vec<layout::Outline>> {
     let count = masters[0].len();
     ensure!(
         masters.iter().all(|m| m.len() == count),
@@ -147,7 +148,7 @@ fn layout_glyph(
     Ok(result)
 }
 
-fn design(use_taylor: bool) -> Result<Design> {
+fn design(mode: Option<&str>, budget: f64) -> Result<Design> {
     // Default first in both the source stencil and the output designspace.
     let mut grid = Vec::new();
     for w in [0, -1, 1] {
@@ -157,6 +158,16 @@ fn design(use_taylor: bool) -> Result<Design> {
             }
         }
     }
+    if let Some(degree) = match mode {
+        Some("--adaptive") => Some(2),
+        Some("--cubic") => Some(3),
+        Some("--quartic") => Some(4),
+        Some("--quintic") => Some(5),
+        _ => None,
+    } {
+        return adaptive::design(&grid, adaptive::Model { degree, budget });
+    }
+    let use_taylor = mode == Some("--taylor");
     let masters = grid
         .iter()
         .map(|p| Master::new(Location::normalized(p.map(f64::from))))
@@ -180,7 +191,11 @@ fn design(use_taylor: bool) -> Result<Design> {
     );
     let glyphs = (0..default.glyph_list.len())
         .map(|id| {
-            let outlines = layout_glyph(&sources, id).with_context(|| {
+            let operands = sources
+                .iter()
+                .map(|s| eval_operands(s, id))
+                .collect::<Result<Vec<_>>>()?;
+            let outlines = layout_glyph(&operands).with_context(|| {
                 format!(
                     "laying out glyph {id} ({:?})",
                     default
@@ -208,11 +223,27 @@ fn design(use_taylor: bool) -> Result<Design> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
-        args @ [_] | args @ [_, _] => {
+        args @ [_] | args @ [_, _] | args @ [_, _, _] => {
             let output = &args[0];
-            let use_taylor = args.len() == 2;
-            ensure!(!use_taylor || args[1] == "--taylor", "expected --taylor");
-            let design = design(use_taylor)?;
+            let mode = args.get(1).map(String::as_str);
+            ensure!(
+                matches!(
+                    mode,
+                    None | Some("--taylor" | "--adaptive" | "--cubic" | "--quartic" | "--quintic")
+                ),
+                "unknown evaluator"
+            );
+            let budget = args
+                .get(2)
+                .map(|s| s.parse::<f64>())
+                .transpose()?
+                .unwrap_or(0.5);
+            ensure!(budget.is_finite() && budget >= 0., "invalid pruning budget");
+            ensure!(
+                args.len() < 3 || matches!(mode, Some("--cubic" | "--quartic" | "--quintic")),
+                "pruning requires a higher-order model"
+            );
+            let design = design(mode, budget)?;
             let mut file = BufWriter::new(File::create(output)?);
             serde_json::to_writer(&mut file, &design)?;
             file.flush()?;
@@ -235,7 +266,7 @@ fn main() -> Result<()> {
             font.writer().write(File::create(output)?)?;
         }
         _ => anyhow::bail!(
-            "usage: variable OUTPUT.json [--taylor]  |  variable REFERENCE.ttf WEIGHT WIDTH_PERCENT XHEIGHT_PER_MILLE"
+            "usage: variable OUTPUT.json [--taylor | --adaptive | --cubic [BUDGET] | --quartic [BUDGET] | --quintic [BUDGET]]  |  variable REFERENCE.ttf WEIGHT WIDTH_PERCENT XHEIGHT_PER_MILLE"
         ),
     }
     Ok(())
