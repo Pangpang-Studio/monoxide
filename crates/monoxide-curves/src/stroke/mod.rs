@@ -1,4 +1,14 @@
-//! Outlining curves.
+//! Expand a centerline into the closed contours of a filled glyph stroke.
+//!
+//! An authored *span* runs from one knot to the next. Spiro can emit several
+//! cubic segments for one span. Width, alignment, and cut headings belong to
+//! the authored knots, so we keep their locations in the solved path.
+//!
+//! First resolve the width and alignment at each knot by centerline distance.
+//! Within each span, fit the left and right offset edges, then cut them at the
+//! ends or joins. Finally resolve overlaps between the assembled edges into
+//! ink and counters. Direct Bézier input enters the same fitter with one span
+//! per segment and a constant width.
 
 use kurbo::{ParamCurve, ParamCurveArclen, PathSeg};
 use monoxide_spiro::{SpiroCp, SpiroCpTy};

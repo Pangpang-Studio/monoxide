@@ -78,8 +78,8 @@ fn populate_with_interpolation(
         }
     }
 
-    // first_index..last_index
-    // Only handles the start of each segment in the loop
+    // Each interval includes its first anchor. Sample before advancing by
+    // the outgoing span's length so that anchor receives its authored value.
     for ((&idx1, &width1), (&idx2, &width2)) in map.iter().tuple_windows() {
         debug_assert!(idx1 < idx2);
         if idx2 - idx1 == 1 {
@@ -110,7 +110,9 @@ fn populate_with_interpolation(
                 *x = last_val;
             }
         } else {
-            // This fills both last_index.. and 0..first_index
+            // The last and first anchors bound one interval across the seam.
+            // Carry the distance from the tail into the head so the profile
+            // is continuous when it passes knot zero.
             let lengths_tail = &curve_lengths[last_key..];
             let lengths_head = &curve_lengths[..first_key];
             let total_len: f64 = lengths_tail.iter().chain(lengths_head).copied().sum();

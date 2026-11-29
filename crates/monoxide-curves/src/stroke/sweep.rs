@@ -18,6 +18,9 @@ fn resolved_area(path: &BezPath) -> bool {
 /// passes the center of curvature, part of the span winds the other way. Save
 /// that ink before adjoining spans can cancel it and leave a false counter.
 pub(super) fn collect_folded_ink(edges: &[CubicBezier; 2], ink: &mut BezPath) {
+    // Close just this span across its two cut lines. Walking out on the left
+    // and back on the right gives ordinary ink negative winding here. The
+    // positive-winding regions are the parts swept backward around a bend.
     let mut span = edges[0].to_kurbo();
     let right = edges[1].reversed();
     span.line_to(right.start);
@@ -44,12 +47,17 @@ pub(super) fn filled_contours(
         let topology =
             Topology::from_path(&path, ACCURACY * 0.1).expect("stroke boundaries are closed");
         if topology.has_normal_contours(()) {
+            // The input already bounds the desired fill. Rebuilding it can
+            // perturb fitted control points enough to affect font rounding.
             return outlines;
         }
         topology.contours(|w| *w > 0)
     } else {
-        // Either sign covers ink. A zero sum can also cover ink when a folded
-        // span and a forward span traverse the same region in opposite senses.
+        // For a centered stroke wider than a circle's diameter, the inner
+        // edge sweeps across the center. Opposite windings sum to zero there
+        // even though the stroke covered it. A tracks the assembled outline
+        // and B the folded ink saved per span. A region is filled if either
+        // sign survives in A or B records coverage there.
         Topology::from_paths_binary(&path, folded_ink, ACCURACY * 0.1)
             .expect("stroke boundaries are closed")
             .contours(|w| w.shape_a != 0 || w.shape_b > 0)

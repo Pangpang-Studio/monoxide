@@ -1,5 +1,10 @@
 //! Intersect the offset edges with terminal cut lines. Both cuts pass through
 //! the original centerline endpoints.
+//!
+//! Each cap uses its own inward direction. Signed distance is zero on the cut
+//! and positive on the side we keep. An oblique cut can put one edge endpoint
+//! inside and the other outside. Extend the inside edge back to the line and
+//! trim the outside edge at its first contact when walking into the span.
 
 use kurbo::{Line, ParamCurve, PathSeg, Point, Vec2};
 
@@ -47,6 +52,8 @@ impl Cap {
         let tangent = unit_tangent(seg, 0.)
             .filter(|v| v.dot(self.normal) > 1e-8)
             .unwrap_or(self.inward);
+        // A unit step along the tangent changes the signed distance by
+        // tangent · normal. Walk backward just far enough to reach zero.
         let tip = p - tangent * (distance / tangent.dot(self.normal));
         Some(PathSeg::Line(Line::new(tip, p)))
     }
@@ -59,6 +66,10 @@ impl Cap {
             if self.distance(seg.start()) >= -super::offset::ACCURACY * 0.01 {
                 return Some((i, 0.));
             }
+            // A cubic can enter and leave the kept side while both endpoints
+            // lie outside. Project its derivative onto the cut normal. Its
+            // roots split the segment wherever signed distance changes
+            // direction. The common factor of three drops out of the roots.
             let mut extrema = if let PathSeg::Cubic(c) = seg {
                 let d0 = (c.p1 - c.p0).dot(self.normal);
                 let d1 = (c.p2 - c.p1).dot(self.normal);
@@ -75,6 +86,8 @@ impl Cap {
                 .chain([1.])
             {
                 let distance = self.distance(seg.eval(hi));
+                // Touching the line at an extremum also counts as a cut,
+                // even when the distance has the same sign on both sides.
                 if distance.abs() <= 1e-13 {
                     return Some((i, hi));
                 }
@@ -111,6 +124,9 @@ pub(super) fn cut_edge(edge: &mut CubicBezier, start: Cap, end: Cap) {
         segments.insert(0, extension);
     }
 
+    // Each end owns its nearest contact in traversal order. Convert the end
+    // result back to forward (segment, parameter) coordinates so the pair
+    // bounds the exact portion of the fitted edge to retain.
     let first = start.crossing(segments.iter().copied());
     let last = end
         .crossing(segments.iter().rev().map(PathSeg::reverse))

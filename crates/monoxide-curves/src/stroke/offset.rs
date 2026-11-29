@@ -49,6 +49,9 @@ impl Knot {
         self.heading.or_else(|| {
             let other = adjacent?;
             let dot = other.dot(tangent);
+            // For a turn through θ, the miter scales the offset by 1/cos(θ/2).
+            // Using cos²(θ/2) = (1 + dot)/2 gives the limit without an angle
+            // calculation. A smooth join already shares a normal.
             (dot < 1. - 1e-8 && 1. + dot >= 2. / 4_f64.powi(2))
                 .then(|| (other + tangent).normalize())
         })
@@ -65,8 +68,13 @@ struct Edge {
 }
 
 impl Edge {
+    /// Return the edge position and its derivative in the centerline's Bézier
+    /// parameter `t`. The fitter needs the derivative's magnitude as well as
+    /// its direction to place its control handles.
     fn sample(&self, t: f64) -> (Point, Vec2) {
         let seg = self.segment;
+        // The profile uses u = traveled arc length / segment length. Half the
+        // Bézier parameter can lie well before or after half the distance.
         let section = if self.start == self.end || t == 0. {
             self.start
         } else if t == 1. {
@@ -92,16 +100,24 @@ impl Edge {
             velocity / speed
         };
         let normal = tan.turn_90();
+        // Both sides use the left normal. With alignment 0.25, side 0 is a
+        // quarter width to the left and side 1 is three quarters to the right.
         let alignment = section.alignment - self.side;
         let offset = section.width * alignment;
         let point = seg.eval(t) + normal * offset;
 
-        // Differentiate center + normal * offset. Matching the actual edge
-        // tangents avoids small loops at horizontal and vertical extrema.
+        // For center C, left normal N, and signed offset d, the edge is C + dN.
+        // Its derivative is C' + d'N + dN'. The first correction follows the
+        // taper. Width and alignment are each linear in u, so differentiating
+        // their product needs both slopes and du/dt = speed / segment length.
         let du = speed / self.length;
         let d_offset = du
             * ((self.end.width - self.start.width) * alignment
                 + section.width * (self.end.alignment - self.start.alignment));
+        // The second correction follows the bend. Only the component of
+        // acceleration across the tangent turns it. Dividing by speed gives
+        // the unit tangent's rotation rate. Rotate its derivative through
+        // 90° to get N'. Matching this edge tangent avoids loops at extrema.
         let d_tan = if speed > 0. {
             normal * (tan.cross(acceleration) / speed)
         } else {
@@ -113,12 +129,15 @@ impl Edge {
         )
     }
 
-    /// Fit a cubic Hermite segment and split wherever the sampled edge
-    /// deviates from it. Lines and polynomial tapers need only one segment.
+    /// Fit the edge on one parameter interval. The three interior probes
+    /// estimate the error. At the depth limit we keep the current fit.
     fn fit(&self, t0: f64, t1: f64, depth: u8, path: &mut Vec<CubicSegment>) {
         let (p0, v0) = self.sample(t0);
         let (p1, v1) = self.sample(t1);
         let dt = t1 - t0;
+        // A cubic's endpoint derivative is three times its handle vector.
+        // Scaling by dt converts derivatives from the original parameter to
+        // this piece's local 0..1 before placing the two handles.
         let cubic = CubicBez::new(p0, p0 + v0 * (dt / 3.), p1 - v1 * (dt / 3.), p1);
         if depth < 16
             && [0.25, 0.5, 0.75]
@@ -194,6 +213,9 @@ pub(super) fn outline(
             segments: vec![],
             closed: false,
         });
+        // A taper can cross several fitted centerline segments. Give each
+        // segment its share of the span's profile by distance, so splitting
+        // a centerline into more cubics preserves the taper.
         let length: f64 = lengths[range.clone()].iter().sum();
         let mut distance = 0.;
         for j in range.clone().filter(|&j| lengths[j] > 0.) {
@@ -250,6 +272,9 @@ pub(super) fn outline(
     let [Some(mut left), Some(right)] = sides else {
         return vec![];
     };
+    // Both sides were fitted in travel order. Walking back along the right
+    // side closes an open stroke through its two caps. For a closed stroke
+    // the two sides form separate loops with opposite winding.
     let right = right.reversed();
     let mut outlines = if closed {
         vec![left, right]
