@@ -9,12 +9,28 @@ use super::UPEM;
 
 // All tolerances below are measured on the output font grid.
 const FIT_ERROR: f64 = 0.35;
-#[derive(Serialize)]
-pub struct TtPoint(i32, i32, bool);
+
+// Finite differences operate on sub-grid coordinates. Round only on export.
+#[derive(Clone, Copy, Serialize)]
+#[serde(into = "(i32, i32, bool)")]
+pub struct TtPoint {
+    pub position: Point,
+    pub on_curve: bool,
+}
+
+impl From<TtPoint> for (i32, i32, bool) {
+    fn from(p: TtPoint) -> Self {
+        (
+            p.position.x.round() as i32,
+            p.position.y.round() as i32,
+            p.on_curve,
+        )
+    }
+}
 
 impl TtPoint {
-    fn new(p: Point, on_curve: bool) -> Self {
-        Self(p.x.round() as i32, p.y.round() as i32, on_curve)
+    pub fn new(position: Point, on_curve: bool) -> Self {
+        Self { position, on_curve }
     }
 }
 

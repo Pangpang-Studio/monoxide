@@ -2,6 +2,7 @@
 //! layout. Run tools/variable_font.py to package the result as an experimental
 //! TTF.
 mod layout;
+mod taylor;
 
 use std::{
     collections::BTreeMap,
@@ -30,6 +31,14 @@ struct Location {
 }
 
 impl Location {
+    fn normalized([w, d, x]: [f64; 3]) -> Self {
+        Self {
+            wght: 400. + 100. * w,
+            wdth: 100. + 10. * d,
+            x_height: 525. + 50. * x,
+        }
+    }
+
     fn settings(self) -> FontParamSettings {
         let mut p = make_font_params();
         p.width *= self.wdth / 100.;
@@ -138,23 +147,30 @@ fn layout_glyph(
     Ok(result)
 }
 
-fn design() -> Result<Design> {
-    let mut masters = vec![];
-    let mut sources = vec![];
-    // Default first. Include mixed corners so the interpolator sees interactions.
-    for wght in [400., 300., 500.] {
-        for wdth in [100., 90., 110.] {
-            for x_height in [525., 475., 575.] {
-                let location = Location {
-                    wght,
-                    wdth,
-                    x_height,
-                };
-                sources.push(eval::layout_glyphs(&location.font())?);
-                masters.push(Master::new(location));
+fn design(use_taylor: bool) -> Result<Design> {
+    // Default first in both the source stencil and the output designspace.
+    let mut grid = Vec::new();
+    for w in [0, -1, 1] {
+        for d in [0, -1, 1] {
+            for x in [0, -1, 1] {
+                grid.push([w, d, x]);
             }
         }
     }
+    let masters = grid
+        .iter()
+        .map(|p| Master::new(Location::normalized(p.map(f64::from))))
+        .collect();
+    let stencil = taylor::Stencil::new(&grid);
+    let samples = if use_taylor {
+        stencil.locations()
+    } else {
+        grid.iter().map(|p| p.map(f64::from)).collect()
+    };
+    let sources = samples
+        .into_iter()
+        .map(|p| eval::layout_glyphs(&Location::normalized(p).font()))
+        .collect::<Result<Vec<_>, _>>()?;
     let default = &sources[0];
     ensure!(
         sources
@@ -164,7 +180,7 @@ fn design() -> Result<Design> {
     );
     let glyphs = (0..default.glyph_list.len())
         .map(|id| {
-            layout_glyph(&sources, id).with_context(|| {
+            let outlines = layout_glyph(&sources, id).with_context(|| {
                 format!(
                     "laying out glyph {id} ({:?})",
                     default
@@ -173,6 +189,11 @@ fn design() -> Result<Design> {
                         .find(|(_, index)| **index == id)
                         .map(|(ch, _)| ch)
                 )
+            })?;
+            Ok(if use_taylor {
+                stencil.predict(&outlines, &grid)
+            } else {
+                outlines
             })
         })
         .collect::<Result<_>>()?;
@@ -187,8 +208,11 @@ fn design() -> Result<Design> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
-        [output] => {
-            let design = design()?;
+        args @ [_] | args @ [_, _] => {
+            let output = &args[0];
+            let use_taylor = args.len() == 2;
+            ensure!(!use_taylor || args[1] == "--taylor", "expected --taylor");
+            let design = design(use_taylor)?;
             let mut file = BufWriter::new(File::create(output)?);
             serde_json::to_writer(&mut file, &design)?;
             file.flush()?;
@@ -211,7 +235,7 @@ fn main() -> Result<()> {
             font.writer().write(File::create(output)?)?;
         }
         _ => anyhow::bail!(
-            "usage: variable OUTPUT.json  |  variable REFERENCE.ttf WEIGHT WIDTH_PERCENT XHEIGHT_PER_MILLE"
+            "usage: variable OUTPUT.json [--taylor]  |  variable REFERENCE.ttf WEIGHT WIDTH_PERCENT XHEIGHT_PER_MILLE"
         ),
     }
     Ok(())

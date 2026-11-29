@@ -1,4 +1,8 @@
-"""Build an experimental Monoxide VF. Requires Python with fontTools installed."""
+"""Build an experimental Monoxide VF with FontTools.
+
+Use --taylor to estimate a quadratic for each outline point from 19 Rust source
+evaluations. Both methods bake 27 masters for standard OpenType interpolation.
+"""
 
 import argparse
 import json
@@ -36,7 +40,7 @@ def glyph(contours):
     return result
 
 
-def make_master(design, index, names):
+def make_master(design, index, names, family):
     info = design["masters"][index]
     builder = FontBuilder(design["upem"], isTTF=True)
     builder.setupGlyphOrder(names)
@@ -52,15 +56,14 @@ def make_master(design, index, names):
     cap = info["cap_height"]
     descent = info["descender"]
     builder.setupHorizontalHeader(ascent=cap, descent=descent)
-    family = "Monoxide VF Experiment"
     builder.setupNameTable(
         {
             "familyName": family,
             "styleName": "Regular",
             "fullName": family + " Regular",
-            "psName": "MonoxideVFExperiment-Regular",
+            "psName": family.replace(" ", "") + "-Regular",
             "version": "Version 0.001",
-            "uniqueFontIdentifier": "Monoxide VF Experiment 0.001",
+            "uniqueFontIdentifier": family + " 0.001",
         }
     )
     builder.setupOS2(
@@ -76,7 +79,7 @@ def make_master(design, index, names):
     return builder.font
 
 
-def build(design):
+def build(design, family):
     doc = DesignSpaceDocument()
     masters = design["masters"]
     for tag, name in AXES.items():
@@ -96,7 +99,7 @@ def build(design):
             name=f"master{index}",
             location={AXES[k]: v for k, v in master["location"].items()},
         )
-        source.font = make_master(design, index, names)
+        source.font = make_master(design, index, names, family)
     # Keep clipping metrics tall enough for the whole designspace.
     for field in ("usWinAscent", "usWinDescent"):
         limit = max(getattr(s.font["OS/2"], field) for s in doc.sources)
@@ -109,6 +112,11 @@ def build(design):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--taylor",
+        action="store_true",
+        help="estimate outlines with a second-order Taylor expansion around Regular",
+    )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "design.json"
@@ -123,12 +131,14 @@ def main():
                 "variable",
                 "--",
                 str(path),
+                *(["--taylor"] if args.taylor else []),
             ],
             cwd=ROOT,
             check=True,
         )
         design = json.loads(path.read_bytes())
-    font = build(design)
+    family = "Monoxide Taylor Experiment" if args.taylor else "Monoxide VF Experiment"
+    font = build(design, family)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     font.save(args.output)
     print(
