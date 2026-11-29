@@ -37,12 +37,14 @@ pub(super) fn solve_stroke_attrs(
         default_width_factor(),
         is_closed,
         &span_lengths,
+        |a, b| a == b,
     );
     let alignments = populate_with_interpolation(
         &curve.alignment,
         default_alignment(),
         is_closed,
         &span_lengths,
+        |a, b| a == b,
     );
 
     SolvedStrokeAttrs {
@@ -54,15 +56,30 @@ pub(super) fn solve_stroke_attrs(
 /// Given a map with indices and their corresponding values, this function
 /// interpolates the values for every point in a curve of given length,
 /// linearly, by the actual curve length of each segment.
-//
-// This function can be further generalized to support any type representing a
-// real vector space, i.e. implementing `Add`, `Sub`, `Mul<f64>`.
-fn populate_with_interpolation(
-    map: &BTreeMap<usize, f64>,
-    default: f64,
+pub fn populate_with_interpolation<S>(
+    map: &BTreeMap<usize, S>,
+    default: S,
     is_closed: bool,
-    curve_lengths: &[f64],
-) -> Vec<f64> {
+    curve_lengths: &[S],
+    equal: impl Fn(S, S) -> bool,
+) -> Vec<S>
+where
+    S: Copy
+        + From<f64>
+        + std::iter::Sum
+        + std::ops::AddAssign
+        + std::ops::Add<Output = S>
+        + std::ops::Sub<Output = S>
+        + std::ops::Mul<Output = S>
+        + std::ops::Div<Output = S>,
+{
+    let interpolate = |start: S, end: S, distance: S, length: S| {
+        if equal(length, S::from(0.)) {
+            start
+        } else {
+            start + (end - start) * (distance / length)
+        }
+    };
     let len = curve_lengths.len();
     if map.is_empty() {
         return vec![default; len];
@@ -74,7 +91,7 @@ fn populate_with_interpolation(
     let (&first_key, &first_val) = map.first_key_value().expect("checked for empty map");
     if is_closed {
         // Fill with placeholders; see actual filling in last_index
-        res.extend(std::iter::repeat_n(0.0, first_key));
+        res.extend(std::iter::repeat_n(S::from(0.), first_key));
     } else {
         for _ in 0..first_key {
             res.push(first_val)
@@ -87,15 +104,15 @@ fn populate_with_interpolation(
         debug_assert!(idx1 < idx2);
         if idx2 - idx1 == 1 {
             res.push(width1);
-        } else if width1 == width2 {
+        } else if equal(width1, width2) {
             res.extend(std::iter::repeat_n(width1, idx2 - idx1))
         } else {
             let lengths = &curve_lengths[idx1..idx2];
-            let total_len: f64 = lengths.iter().copied().sum();
-            let mut sum = 0.0;
+            let total_len: S = lengths.iter().copied().sum();
+            let mut sum = S::from(0.);
             for l in lengths {
                 res.push(interpolate(width1, width2, sum, total_len));
-                sum += l;
+                sum += *l;
             }
         }
     }
@@ -105,7 +122,7 @@ fn populate_with_interpolation(
     if is_closed {
         if first_key == 0 && last_key == len - 1 {
             res.push(last_val);
-        } else if last_val == first_val {
+        } else if equal(last_val, first_val) {
             // If the last value is the same as the first value, we can just
             // fill the rest with that value.
             res.extend(std::iter::repeat_n(last_val, len - res.len()));
@@ -118,11 +135,11 @@ fn populate_with_interpolation(
             // is continuous when it passes knot zero.
             let lengths_tail = &curve_lengths[last_key..];
             let lengths_head = &curve_lengths[..first_key];
-            let total_len: f64 = lengths_tail.iter().chain(lengths_head).copied().sum();
-            let mut sum = 0.0;
+            let total_len: S = lengths_tail.iter().chain(lengths_head).copied().sum();
+            let mut sum = S::from(0.);
             for l in lengths_tail {
                 res.push(interpolate(last_val, first_val, sum, total_len));
-                sum += l;
+                sum += *l;
             }
             for (idx, &l) in lengths_head.iter().enumerate() {
                 res[idx] = interpolate(last_val, first_val, sum, total_len);
@@ -138,15 +155,6 @@ fn populate_with_interpolation(
     res
 }
 
-// Each attribute belongs to the start of its outgoing segment.
-fn interpolate(start: f64, end: f64, distance: f64, length: f64) -> f64 {
-    if length == 0.0 {
-        start
-    } else {
-        start + (end - start) * (distance / length)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,7 +164,8 @@ mod tests {
     fn sparse_anchors_use_distance_at_the_knot() {
         let anchors = BTreeMap::from([(1, 0.25), (3, 1.25)]);
         let lengths = [1., 2., 6., 3.];
-        let sample = |closed| populate_with_interpolation(&anchors, 0.5, closed, &lengths);
+        let sample =
+            |closed| populate_with_interpolation(&anchors, 0.5, closed, &lengths, |a, b| a == b);
         assert_eq!(sample(false), [0.25, 0.25, 0.5, 1.25]);
         assert_eq!(sample(true), [0.5, 0.25, 0.5, 1.25]);
     }

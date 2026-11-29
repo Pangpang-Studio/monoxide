@@ -19,9 +19,15 @@ use crate::{
 };
 
 mod cap;
+pub mod fit;
+/// Fitted left and right edges of one centerline segment, in travel order.
+pub type FittedSides<P = kurbo::Point> = [Vec<crate::CubicSegment<P>>; 2];
 mod offset;
+/// Arc-length tolerance used to interpolate stroke attributes along a span.
+pub const ARC_LENGTH_ACCURACY: f64 = offset::ACCURACY * 0.1;
 mod sweep;
 mod widths;
+pub use widths::populate_with_interpolation;
 
 fn ensure_single_piece(curve: &[SpiroCp]) -> Result<()> {
     use SpiroCpTy::*;
@@ -61,7 +67,7 @@ pub fn stroke_spiro(
         // Spiro emits markers only for the starts of segments.
         indices.push(cubic.segment_count());
     }
-    stroke_solved_spiro(curve, width, cubic, &indices, dbg)
+    stroke_solved_spiro(curve, width, cubic, &indices, None, dbg)
 }
 
 /// Expand a replayed centerline while retaining its authored knot profiles.
@@ -72,9 +78,11 @@ pub fn stroke_solved_spiro(
     width: f64,
     cubic: &CubicBezier,
     indices: &[usize],
+    fitted: Option<&[FittedSides]>,
     dbg: &mut impl CurveDebugger,
 ) -> Result<Vec<CubicBezier>> {
-    if indices.len() != curve.len()
+    if fitted.is_some_and(|edges| edges.len() != cubic.segment_count())
+        || indices.len() != curve.len()
         || indices.first() != Some(&0)
         || !indices.is_sorted()
         || indices.last().is_none_or(|&i| i > cubic.segment_count())
@@ -104,6 +112,7 @@ pub fn stroke_solved_spiro(
         &lengths,
         knots,
         cubic.closed,
+        fitted,
         dbg,
     ))
 }
@@ -114,6 +123,34 @@ pub fn stroke_bezier(
     width: f64,
     dbg: &mut impl CurveDebugger,
 ) -> Vec<CubicBezier> {
+    assemble_bezier(&bezier_segments(curve), curve.closed, width, None, dbg)
+}
+
+/// Assemble stroke boundaries with the supplied edges, including caps, joins
+/// and folded-ink resolution. Supply a pair for each segment, including any
+/// implicit closing line.
+pub fn stroke_bezier_with_edges(
+    curve: &CubicBezier,
+    width: f64,
+    fitted: &[FittedSides],
+    dbg: &mut impl CurveDebugger,
+) -> Result<Vec<CubicBezier>> {
+    let segments = bezier_segments(curve);
+    if fitted.len() != segments.len() {
+        return Err(Error::internal(
+            "expected one pair of fitted edges per segment",
+        ));
+    }
+    Ok(assemble_bezier(
+        &segments,
+        curve.closed,
+        width,
+        Some(fitted),
+        dbg,
+    ))
+}
+
+fn bezier_segments(curve: &CubicBezier) -> Vec<PathSeg> {
     let mut segments: Vec<_> = curve.segment_iter().map(PathSeg::from).collect();
     // A closed Bézier path can leave the last straight edge implicit. The
     // fitter needs that edge's length and tangent at the closing join.
@@ -123,15 +160,20 @@ pub fn stroke_bezier(
     {
         segments.push(PathSeg::Line(kurbo::Line::new(last.end(), curve.start)));
     }
+    segments
+}
+
+fn assemble_bezier(
+    segments: &[PathSeg],
+    closed: bool,
+    width: f64,
+    fitted: Option<&[FittedSides]>,
+    dbg: &mut impl CurveDebugger,
+) -> Vec<CubicBezier> {
     let knots: Vec<_> = segments
         .iter()
         .map(ParamCurve::start)
-        .chain(
-            segments
-                .last()
-                .filter(|_| !curve.closed)
-                .map(ParamCurve::end),
-        )
+        .chain(segments.last().filter(|_| !closed).map(ParamCurve::end))
         .enumerate()
         .map(|(segment, point)| Knot {
             point,
@@ -141,14 +183,14 @@ pub fn stroke_bezier(
             heading: None,
         })
         .collect();
-    let lengths = segment_lengths(&segments);
-    offset::outline(&segments, &lengths, knots, curve.closed, dbg)
+    let lengths = segment_lengths(segments);
+    offset::outline(segments, &lengths, knots, closed, fitted, dbg)
 }
 
 fn segment_lengths(segments: &[PathSeg]) -> Vec<f64> {
     segments
         .iter()
-        .map(|s| s.arclen(offset::ACCURACY * 0.1))
+        .map(|s| s.arclen(ARC_LENGTH_ACCURACY))
         .collect()
 }
 

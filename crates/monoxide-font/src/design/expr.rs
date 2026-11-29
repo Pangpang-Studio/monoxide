@@ -4,10 +4,11 @@
 use std::{
     cell::RefCell,
     ops::{Add, Div, Mul, Neg, Sub},
+    sync::Arc,
 };
 
-use kurbo::Vec2;
-use monoxide_curves::point::Point2D as Point;
+use kurbo::{ParamCurve, ParamCurveArclen, PathSeg, Vec2};
+use monoxide_curves::{CubicSegment, cube::CubicSegmentFull, point::Point2D as Point};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Scalar {
@@ -32,6 +33,7 @@ pub(super) enum Sample {
 }
 #[derive(Clone, Copy)]
 enum Op {
+    Sqrt,
     Hypot,
     Atan2,
     Abs,
@@ -48,6 +50,7 @@ enum Op {
 impl Op {
     fn apply(self, a: f64, b: f64) -> f64 {
         match self {
+            Self::Sqrt => a.sqrt(),
             Self::Hypot => a.hypot(b),
             Self::Atan2 => a.atan2(b),
             Self::Abs => a.abs(),
@@ -63,10 +66,11 @@ impl Op {
         }
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Node {
     Fma(Scalar, Scalar, Scalar),
     SpiralChord([Scalar; 4]),
+    ArcLength(Arc<CubicSegmentFull<Position>>, f64),
     Guard {
         a: Scalar,
         b: Scalar,
@@ -82,8 +86,22 @@ enum Node {
     Length(Vector),
 }
 impl Node {
-    fn evaluate(self, inputs: &[f64; 8], values: &[Sample]) -> Option<Sample> {
-        Some(match self {
+    fn evaluate(&self, inputs: &[f64; 8], values: &[Sample]) -> Option<Sample> {
+        Some(match *self {
+            Self::ArcLength(ref segment, t) => {
+                let a = segment.start.at(values);
+                let seg = match segment.rest {
+                    CubicSegment::Line(p) => PathSeg::Line(kurbo::Line::new(a, p.at(values))),
+                    CubicSegment::Curve(p, q, r) => PathSeg::Cubic(kurbo::CubicBez::new(
+                        a,
+                        p.at(values),
+                        q.at(values),
+                        r.at(values),
+                    )),
+                };
+                let portion = if t == 1. { seg } else { seg.subsegment(0.0..t) };
+                Sample::Real(portion.arclen(monoxide_curves::stroke::ARC_LENGTH_ACCURACY))
+            }
             Self::Guard {
                 a,
                 b,
@@ -183,7 +201,7 @@ impl Program {
 
     pub fn evaluate(&self, inputs: [f64; 8]) -> Option<Vec<Sample>> {
         let mut values = Vec::with_capacity(self.0.len());
-        for &node in &self.0 {
+        for node in &self.0 {
             values.push(node.evaluate(&inputs, &values)?);
         }
         Some(values)
@@ -303,6 +321,22 @@ impl Scalar {
         } else {
             Self::Result(emit(Node::Math(op, self, b)))
         }
+    }
+
+    pub(super) fn arc_length(segment: &Arc<CubicSegmentFull<Position>>, t: f64) -> Self {
+        Self::Result(emit(Node::ArcLength(Arc::clone(segment), t)))
+    }
+
+    pub(super) fn equal(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Literal(a), Self::Literal(b)) => a == b,
+            (Self::Result(a), Self::Result(b)) if a == b => true,
+            _ => self.compare(other, true) && other.compare(self, true),
+        }
+    }
+
+    pub(super) fn sqrt(self) -> Self {
+        self.math(Op::Sqrt, Self::ZERO)
     }
 
     pub fn midpoint(self, other: impl Into<Self>) -> Self {
@@ -483,5 +517,11 @@ impl<X: Into<Scalar>, Y: Into<Scalar>> Add<(X, Y)> for Point2D {
             x: self.x + x.into(),
             y: self.y + y.into(),
         }
+    }
+}
+
+impl std::iter::Sum for Scalar {
+    fn sum<I: Iterator<Item = Self>>(iter: I) -> Self {
+        iter.fold(Self::from(-0.), |sum, x| sum + x)
     }
 }

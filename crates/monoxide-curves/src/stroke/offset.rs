@@ -1,9 +1,7 @@
 //! Fit the two edges from samples of the solved centerline. Distances across
 //! a stroke are measured on the local normal, in font em units.
 
-use kurbo::{
-    BezPath, CubicBez, ParamCurve, ParamCurveArclen, ParamCurveDeriv, PathSeg, Point, Vec2,
-};
+use kurbo::{BezPath, ParamCurve, ParamCurveArclen, ParamCurveDeriv, PathSeg, Point, Vec2};
 
 use super::cap::{Cap, cut_edge};
 use crate::{CubicBezier, CubicSegment, cube::unit_tangent, debug::CurveDebugger};
@@ -80,7 +78,7 @@ impl Edge {
         } else if t == 1. {
             self.end
         } else {
-            let distance = seg.subsegment(0.0..t).arclen(ACCURACY * 0.1);
+            let distance = seg.subsegment(0.0..t).arclen(super::ARC_LENGTH_ACCURACY);
             self.start.lerp(self.end, distance / self.length)
         };
         let (velocity, acceleration) = match seg {
@@ -153,36 +151,6 @@ impl Edge {
             velocity + d_tan.turn_90() * offset + normal * d_offset,
         )
     }
-
-    /// Fit the edge on one parameter interval. The three interior probes
-    /// estimate the error. At the depth limit we keep the current fit.
-    fn fit(&self, t0: f64, t1: f64, depth: u8, path: &mut Vec<CubicSegment>) {
-        let (p0, v0) = self.sample(t0);
-        let (p1, v1) = self.sample(t1);
-        let dt = t1 - t0;
-        // A cubic's endpoint derivative is three times its handle vector.
-        // Scaling by dt converts derivatives from the original parameter to
-        // this piece's local 0..1 before placing the two handles.
-        let cubic = CubicBez::new(p0, p0 + v0 * (dt / 3.), p1 - v1 * (dt / 3.), p1);
-        if depth < 16
-            && [0.25, 0.5, 0.75]
-                .into_iter()
-                .any(|u| cubic.eval(u).distance(self.sample(t0 + dt * u).0) > ACCURACY)
-        {
-            let mid = t0.midpoint(t1);
-            self.fit(t0, mid, depth + 1, path);
-            self.fit(mid, t1, depth + 1, path);
-        } else if cubic
-            .p1
-            .distance(p0.lerp(p1, 1. / 3.))
-            .max(cubic.p2.distance(p0.lerp(p1, 2. / 3.)))
-            < ACCURACY * 0.1
-        {
-            path.push(CubicSegment::Line(p1));
-        } else {
-            path.push(CubicSegment::Curve(cubic.p1, cubic.p2, p1));
-        }
-    }
 }
 
 pub(super) fn outline(
@@ -190,6 +158,7 @@ pub(super) fn outline(
     lengths: &[f64],
     mut knots: Vec<Knot>,
     closed: bool,
+    fitted: Option<&[super::FittedSides]>,
     dbg: &mut impl CurveDebugger,
 ) -> Vec<CubicBezier> {
     // Repeat the first knot just past the last segment so the closing span
@@ -250,6 +219,10 @@ pub(super) fn outline(
             distance += lengths[j];
             let to = start.section().lerp(end.section(), distance / length);
             for (side, path) in edges.iter_mut().enumerate() {
+                if let Some(fitted) = fitted {
+                    path.segments.extend_from_slice(&fitted[j][side]);
+                    continue;
+                }
                 let edge = Edge {
                     segment: seg,
                     length: lengths[j],
@@ -257,7 +230,7 @@ pub(super) fn outline(
                     end: to,
                     side: side as f64,
                 };
-                edge.fit(0., 1., 0, &mut path.segments);
+                super::fit::fit_edge(|t| edge.sample(t), &mut path.segments);
             }
         }
 

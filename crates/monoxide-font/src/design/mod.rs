@@ -1,3 +1,4 @@
+mod edge;
 mod expr;
 mod knots;
 mod outline;
