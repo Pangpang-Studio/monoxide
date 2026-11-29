@@ -36,7 +36,8 @@ pub fn r_cap(cx: &InputContext) -> Glyph {
             .stroked(stw)
     };
 
-    Glyph::builder().or_outlines(p_shape).outline(tail).build()
+    let [bowl, stem] = p_shape.into_outlines();
+    Glyph::builder().or_outlines([bowl, stem, tail]).build()
 }
 
 pub struct RShape {
