@@ -1,7 +1,8 @@
-use itertools::{Itertools, chain};
+use itertools::Itertools;
 use linesweeper::{BinaryOp, FillRule, binary_op};
 use monoxide_curves::{
-    CubicBezier, SpiroCurve, convert::spiro_to_cube, stroke::StrokedSpiroCurve, xform::AffineExt,
+    CubicBezier, SpiroCurve, convert::spiro_to_cube, stroke::stroke_spiro_to_cubic,
+    xform::AffineExt,
 };
 
 use crate::{ast::OutlineExpr, trace::EvalTracer};
@@ -189,6 +190,24 @@ fn eval_bool<E: EvalTracer>(
     })
 }
 
+/// Removes the loops that stroking leaves at inner corners and tight bends, by
+/// taking the union of the outline with itself.
+fn remove_self_overlaps(contours: &[CubicBezier]) -> Result<Vec<CubicBezier>, linesweeper::Error> {
+    let to_path = |contours: &[_]| contours.iter().flat_map(CubicBezier::to_kurbo).collect();
+    let merged = binary_op(
+        &to_path(contours),
+        &to_path(&[]),
+        FillRule::NonZero,
+        BinaryOp::Union,
+    )?;
+    Ok(merged
+        .contours()
+        // NOTE: Same as in `eval_bool`, we reverse the subpaths to avoid
+        // stacked beziers cancelling out each other.
+        .map(|it| CubicBezier::from_kurbo(&it.path.reverse_subpaths()))
+        .collect())
+}
+
 fn eval_stroked<E: EvalTracer>(
     evaled_id: E::Id,
     eval_spiros: &[SpiroCurve],
@@ -196,41 +215,31 @@ fn eval_stroked<E: EvalTracer>(
     dbg: &mut E,
 ) -> EvalResult<E> {
     // For each of the spiro curves, stroke them. This may result in
-    // more than one spiro per original spiro.
+    // more than one contour per original spiro.
     let id = dbg.preallocate_next();
 
-    let mut out_spiros: Vec<SpiroCurve> = vec![];
+    let mut out_beziers: Vec<CubicBezier> = vec![];
     for spiro in eval_spiros {
-        let oc = monoxide_curves::stroke::stroke_spiro(spiro, width, &mut dbg.curve_debugger(id))
+        let contours = stroke_spiro_to_cubic(spiro, width, &mut dbg.curve_debugger(id))
             .map_err(|e| EvalError::CurveError(id, e))?;
-        match oc {
-            StrokedSpiroCurve::One(spiro_cps) => {
-                out_spiros.push(spiro_cps);
-            }
-            StrokedSpiroCurve::Two(first_curve, second_curve) => {
-                out_spiros.push(first_curve);
-                out_spiros.push(second_curve);
-            }
-        }
+        out_beziers.extend(remove_self_overlaps(&contours).map_err(|e| EvalError::Boolean(id, e))?);
     }
 
-    let id = dbg.stroked(
-        evaled_id,
-        width,
-        out_spiros.iter().map(|s| s.points.as_slice()),
-    );
+    let id = dbg.stroked(evaled_id, width, &out_beziers);
 
     if E::needs_evaluate_intermediate() {
-        // Convert both original spiro and the stroked spiro to beziers
-        let bezs: Vec<_> = chain!(eval_spiros, &out_spiros)
+        // Show both the original spiro and the stroked outline
+        let bezs: Vec<_> = eval_spiros
+            .iter()
             .map(|spiro| spiro_to_cube(&spiro.points).map_err(|e| EvalError::CurveError(id, e)))
             .flatten_ok()
+            .chain(out_beziers.iter().cloned().map(Ok))
             .try_collect()?;
         dbg.intermediate_output(id, &bezs);
     }
 
     Ok(EvalValue {
-        kind: EvalValueKind::Spiros(out_spiros),
+        kind: EvalValueKind::Beziers(out_beziers),
         id, // Use the ID from dbg.stroked
     })
 }
