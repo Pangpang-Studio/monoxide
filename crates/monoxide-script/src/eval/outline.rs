@@ -1,7 +1,8 @@
-use itertools::{Itertools, chain};
+use itertools::Itertools;
 use linesweeper::{BinaryOp, FillRule, binary_op};
 use monoxide_curves::{
-    CubicBezier, SpiroCurve, convert::spiro_to_cube, stroke::StrokedSpiroCurve, xform::AffineExt,
+    CubicBezier, SpiroCurve, convert::spiro_to_cube, stroke::stroke_spiro_to_cubic,
+    xform::AffineExt,
 };
 
 use crate::{ast::OutlineExpr, trace::EvalTracer};
@@ -196,41 +197,31 @@ fn eval_stroked<E: EvalTracer>(
     dbg: &mut E,
 ) -> EvalResult<E> {
     // For each of the spiro curves, stroke them. This may result in
-    // more than one spiro per original spiro.
+    // more than one contour per original spiro.
     let id = dbg.preallocate_next();
 
-    let mut out_spiros: Vec<SpiroCurve> = vec![];
+    let mut out_beziers: Vec<CubicBezier> = vec![];
     for spiro in eval_spiros {
-        let oc = monoxide_curves::stroke::stroke_spiro(spiro, width, &mut dbg.curve_debugger(id))
+        let contours = stroke_spiro_to_cubic(spiro, width, &mut dbg.curve_debugger(id))
             .map_err(|e| EvalError::CurveError(id, e))?;
-        match oc {
-            StrokedSpiroCurve::One(spiro_cps) => {
-                out_spiros.push(spiro_cps);
-            }
-            StrokedSpiroCurve::Two(first_curve, second_curve) => {
-                out_spiros.push(first_curve);
-                out_spiros.push(second_curve);
-            }
-        }
+        out_beziers.extend(contours);
     }
 
-    let id = dbg.stroked(
-        evaled_id,
-        width,
-        out_spiros.iter().map(|s| s.points.as_slice()),
-    );
+    let id = dbg.stroked(evaled_id, width, &out_beziers);
 
     if E::needs_evaluate_intermediate() {
-        // Convert both original spiro and the stroked spiro to beziers
-        let bezs: Vec<_> = chain!(eval_spiros, &out_spiros)
+        // Show both the original spiro and the stroked outline
+        let bezs: Vec<_> = eval_spiros
+            .iter()
             .map(|spiro| spiro_to_cube(&spiro.points).map_err(|e| EvalError::CurveError(id, e)))
             .flatten_ok()
+            .chain(out_beziers.iter().cloned().map(Ok))
             .try_collect()?;
         dbg.intermediate_output(id, &bezs);
     }
 
     Ok(EvalValue {
-        kind: EvalValueKind::Spiros(out_spiros),
+        kind: EvalValueKind::Beziers(out_beziers),
         id, // Use the ID from dbg.stroked
     })
 }
