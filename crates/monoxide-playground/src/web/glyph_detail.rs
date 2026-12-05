@@ -238,7 +238,7 @@ impl EvalTracer for GlyphDetailTracer {
         &mut self,
         parent: Self::Id,
         width: f64,
-        spiros: impl IntoIterator<Item = &'b [SpiroCp]>,
+        beziers: impl IntoIterator<Item = &'b CubicBezier>,
     ) -> Self::Id
     where
         Self: 'b,
@@ -247,10 +247,7 @@ impl EvalTracer for GlyphDetailTracer {
         ser.kind = ConstructionKind::Stroke {
             parent,
             width,
-            curve: spiros
-                .into_iter()
-                .map(|s| s.iter().cloned().map(|x| x.into()).collect())
-                .collect(),
+            curve: beziers.into_iter().cloned().collect(),
         };
         id
     }
