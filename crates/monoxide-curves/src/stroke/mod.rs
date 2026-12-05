@@ -26,6 +26,8 @@ pub enum Tangent {
     Corner { in_: Vec2, out: Vec2 },
 }
 
+pub use outline::stroke_spiro_to_cubic;
+
 /// Test if two normalized tangents are approximately the same direction.
 fn approx_eq(tan1: Vec2, tan2: Vec2) -> bool {
     tan1.dot(tan2) > 0.99
@@ -323,6 +325,7 @@ fn reverse_spiro_point(cp: SpiroCp) -> SpiroCp {
 
 pub mod join;
 pub mod offset;
+mod outline;
 mod tangents;
 mod widths;
 

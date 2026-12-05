@@ -141,9 +141,13 @@ pub fn offset_end(seg: PathSeg, profile: &OffsetProfile) -> Point {
     seg.end() + n * t1.turn_90() + s * t1
 }
 
+/// Unit tangents at both ends of a segment. Falls back to the chord direction
+/// when the derivative vanishes.
+pub fn unit_tangents(seg: PathSeg) -> (Vec2, Vec2) {
+    seg.tangents_or_chord()
+}
+
 trait SegExt {
-    /// Unit tangents at both ends. Falls back to the chord direction when the
-    /// derivative vanishes.
     fn tangents_or_chord(&self) -> (Vec2, Vec2);
 }
 
