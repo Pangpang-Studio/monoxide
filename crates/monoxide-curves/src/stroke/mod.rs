@@ -321,6 +321,7 @@ fn reverse_spiro_point(cp: SpiroCp) -> SpiroCp {
     SpiroCp { ty, ..cp }
 }
 
+pub mod join;
 pub mod offset;
 mod tangents;
 mod widths;
