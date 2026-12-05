@@ -1,16 +1,8 @@
 use std::sync::Arc;
 
-use monoxide_script::prelude::*;
+use monoxide_script::{curve, prelude::*};
 
-use crate::{
-    InputContext,
-    dir::{Alignment, Dir},
-    glyph::{
-        c::CShape,
-        o::{IOShape, OCapShape, OShape},
-    },
-    prelude::*,
-};
+use crate::{InputContext, prelude::*};
 
 pub fn s(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {
@@ -22,9 +14,46 @@ pub fn s(cx: &InputContext) -> Glyph {
         ..
     } = cx.settings().view();
 
-    Glyph::builder()
-        .outline(HookedSShape::new((mid, mih), (mid - sbl, mih), ovs).stroked(stw))
-        .build()
+    let rx = mid - sbl - stw / 2.;
+    let ry = mih + ovs - stw / 2.;
+    let left = mid - rx;
+    let right = mid + rx;
+    let top = mih + ry;
+    let bottom = mih - ry;
+    let shoulder = mih + 0.5 * ry;
+    let hip = mih - 0.5 * ry;
+    let tip = right - 0.08 * rx;
+
+    let spine = BezierBuilder::open((tip, top - 0.55 * ry)).insts([
+        bline!(tip, top - 0.27 * ry),
+        curve!(
+            (tip - 0.24 * rx, top - 0.10 * ry),
+            (mid + 0.32 * rx, top),
+            (mid, top)
+        ),
+        curve!(
+            (mid - 0.56 * rx, top),
+            (left, top - 0.20 * ry),
+            (left, shoulder)
+        ),
+        curve!(
+            (left, shoulder - 0.68 * ry),
+            (right, hip + 0.68 * ry),
+            (right, hip)
+        ),
+        curve!(
+            (right, bottom + 0.19 * ry),
+            (mid + 0.57 * rx, bottom),
+            (mid, bottom)
+        ),
+        curve!(
+            (mid - 0.58 * rx, bottom),
+            (left, bottom + 0.17 * ry),
+            (left, hip)
+        ),
+    ]);
+
+    Glyph::builder().outline(spine.stroked(stw)).build()
 }
 
 pub fn s_cap(cx: &InputContext) -> Glyph {
@@ -38,106 +67,31 @@ pub fn s_cap(cx: &InputContext) -> Glyph {
     } = cx.settings().view();
 
     Glyph::builder()
-        .outline(SShape::new((mid, cap / 2.), (mid - sbl, cap / 2.), ovs).stroked(stw))
+        .outline(round_s(mid, cap / 2., mid - sbl, cap / 2. + ovs, stw))
         .build()
 }
 
-struct HookedSShape {
-    pub o_shape: OShape,
-}
+/// The round S shared by the capital and the dollar sign.
+pub(super) fn round_s(mid: f64, y: f64, rx: f64, ry: f64, stw: f64) -> Arc<OutlineExpr> {
+    let rx = rx - stw / 2.;
+    let ry = ry - stw / 2.;
+    let left = mid - rx;
+    let right = mid + rx;
+    let top = y + ry;
+    let bottom = y - ry;
+    let shoulder = y + 0.54 * ry;
+    let hip = y - 0.54 * ry;
 
-impl HookedSShape {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
-        Self {
-            o_shape: OShape::new(center, radii, ovs),
-        }
-    }
-}
-
-impl IntoOutline for HookedSShape {
-    fn into_outline(self) -> Arc<OutlineExpr> {
-        let o_shape = self.o_shape;
-        let Point2D { x, y } = o_shape.center();
-        let Point2D { x: rx, y: ry } = o_shape.radii();
-        let ovs = o_shape.ovs();
-
-        let mid_curve_w = o_shape.mid_curve_w();
-        let mid_curve_h = o_shape.mid_curve_h();
-
-        let c_shape = CShape { o_shape };
-        let aperture_curve_h_hi = c_shape.aperture_curve_h_hi();
-
-        let y_hi = y + ry;
-        let y_lo = y - ry;
-
-        SpiroBuilder::open()
-            .insts([
-                // Top arc
-                g4!(x + mid_curve_w, y_hi - aperture_curve_h_hi * 0.75),
-                corner!(x + mid_curve_w, y_hi - mid_curve_h * 0.8),
-                g4!(x, y_hi + ovs).heading(Dir::L),
-                g4!(x - mid_curve_w, y_hi - mid_curve_h * 0.8).aligned(Alignment::Right),
-                // Midpoint
-                g4!(x, y).aligned(Alignment::Middle),
-                // Bottom arc
-                g4!(x + mid_curve_w, y_lo + mid_curve_h * 0.8).aligned(Alignment::Left),
-                g4!(x, y_lo - ovs).heading(Dir::L).aligned(Alignment::Left),
-                g4!(x - mid_curve_w, y_lo + mid_curve_h * 0.75).aligned(0.1),
-                g4!(x - rx, y_lo + mid_curve_h * 1.75)
-                    .heading(Dir::U)
-                    .aligned(0.15),
-            ])
-            .into_outline()
-    }
-}
-
-pub struct SShape<O = OCapShape> {
-    pub o_shape: O,
-}
-
-impl SShape {
-    pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
-        Self {
-            o_shape: OCapShape::new(center, radii, ovs),
-        }
-    }
-}
-
-impl IntoOutline for SShape {
-    fn into_outline(self) -> Arc<OutlineExpr> {
-        let o_shape = self.o_shape;
-        let Point2D { x, y } = o_shape.center();
-        let Point2D { y: ry, .. } = o_shape.radii();
-        let ovs = o_shape.ovs();
-
-        let left = o_shape.left();
-        let right = o_shape.right();
-        let y_hi = y + ry;
-        let y_lo = y - ry;
-
-        let hook_h = CShape::from(o_shape).aperture_curve_h();
-
-        SpiroBuilder::open()
-            .insts([
-                // Top arc
-                g4!(right, y_hi - hook_h)
-                    .heading(Dir::U)
-                    .aligned(Alignment::Right),
-                g4!(x, y_hi + ovs).heading(Dir::L).aligned(Alignment::Right),
-                g4!(left, y_hi - hook_h)
-                    .heading(Dir::D)
-                    .width(1.)
-                    .aligned(Alignment::Right),
-                // Midpoint
-                g4!(x, y).width(1.1).aligned(Alignment::Middle),
-                // Bottom arc
-                g4!(right, y_lo + hook_h)
-                    .heading(Dir::D)
-                    .width(1.)
-                    .aligned(Alignment::Left),
-                g4!(x, y_lo - ovs).heading(Dir::L).aligned(Alignment::Left),
-                g4!(left, y_lo + hook_h).heading(Dir::U).aligned(0.25),
-            ])
-            .into_outline()
-    }
+    // Cubic handles for a quarter ellipse, meeting the spine vertically.
+    let dx = 0.5523 * rx;
+    let dy = 0.5523 * (top - shoulder);
+    BezierBuilder::open((right, shoulder))
+        .insts([
+            curve!((right, shoulder + dy), (mid + dx, top), (mid, top)),
+            curve!((mid - dx, top), (left, shoulder + dy), (left, shoulder)),
+            curve!((left, y), (right, y), (right, hip)),
+            curve!((right, hip - dy), (mid + dx, bottom), (mid, bottom)),
+            curve!((mid - dx, bottom), (left, hip - dy), (left, hip)),
+        ])
+        .stroked(stw)
 }

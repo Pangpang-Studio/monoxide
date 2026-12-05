@@ -9,33 +9,35 @@ use crate::point::Point2D;
 /// Represents a curve made of Spiro control points.
 ///
 /// The type can be used to represent a curve that will later be stroked, or
-/// just a raw spiro curve. In the latter case, the additional attributes
-/// (tangent and stroke) are not used.
+/// just a raw Spiro curve. Only stroking uses the cut headings, width factors,
+/// and alignments.
 #[derive(Debug, Clone, Default)]
 pub struct SpiroCurve {
     pub points: Vec<SpiroCp>,
 
-    /// The overridden tangents at each point. This overrides both the in and
-    /// out tangents at the point. (It makes no sense overriding only one, since
-    /// that would make an angled corner with at least one edge with the wrong
-    /// stroke width, which is almost always undesirable.)
+    /// Unit normals to stroke cut lines, indexed by authored knot. At an
+    /// endpoint the cut sets the cap. At an interior knot both spans meet
+    /// on the same cut line. For example, a vertical heading gives a
+    /// horizontal cut through the knot.
+    ///
+    /// Spiro supplies the centerline tangents used to measure stroke width.
     pub tangents: BTreeMap<usize, Point2D>,
 
     /// The factor by which the width of the stroke is multiplied.
-    /// If not provided, interpolates between surrounding points.
+    /// Between marked knots, this varies linearly with centerline arc length.
     ///
     /// If no points to interpolate, the value is the same as 1.0.
     pub width_factors: BTreeMap<usize, f64>,
 
     /// The alignment of the stroke at this point.
-    /// If not provided, interpolates between surrounding points.
+    /// Between marked knots, this varies linearly with centerline arc length.
     /// If no points to interpolate, the value is the same as 0.5.
     ///
     /// # Value interpretation
     ///
     /// At the tangent at this point, the distance between the control point
     /// and the left edge of the stroke is `strokewidth * self.0`. This value
-    /// it not limited to `0 <= x <= 1`, so that the stroke can be placed
+    /// is not limited to `0 <= x <= 1`, so that the stroke can be placed
     /// outside the curve if needed.
     ///
     /// Quick lookup:

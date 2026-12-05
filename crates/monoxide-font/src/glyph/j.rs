@@ -85,7 +85,7 @@ impl JShape {
 
         Hook::new((mid, y_hi - ry), (rx, ry), ovs)
             .with_hook_tip_heading(Self::HOOK_TIP_HEADING)
-            .stroked(1.05 * stw)
+            .stroked(stw)
             .transformed(Affine2D::translate((-rx + stw / 2., 0.)))
     }
 }
@@ -124,7 +124,7 @@ impl JCapShape {
 
         let hook = Hook::new((mid, cap - mih), (1.05 * (mid - sbl), mih), ovs)
             .with_hook_tip_heading(JShape::HOOK_TIP_HEADING)
-            .stroked(1.1 * stw)
+            .stroked(stw)
             .transformed(Affine2D::reflect((0., cap / 2.), (1., 0.)));
 
         let pipe = Rect::new((mix(sbl, mid, 0.3), cap), (sbr, cap))
