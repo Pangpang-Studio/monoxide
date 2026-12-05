@@ -187,6 +187,24 @@ fn eval_bool<E: EvalTracer>(
     })
 }
 
+/// Removes the loops that stroking leaves at inner corners and tight bends, by
+/// taking the union of the outline with itself.
+fn remove_self_overlaps(contours: &[CubicBezier]) -> Result<Vec<CubicBezier>, linesweeper::Error> {
+    let to_path = |contours: &[_]| contours.iter().flat_map(CubicBezier::to_kurbo).collect();
+    let merged = binary_op(
+        &to_path(contours),
+        &to_path(&[]),
+        FillRule::NonZero,
+        BinaryOp::Union,
+    )?;
+    Ok(merged
+        .contours()
+        // NOTE: Same as in `eval_bool`, we reverse the subpaths to avoid
+        // stacked beziers cancelling out each other.
+        .map(|it| CubicBezier::from_kurbo(&it.path.reverse_subpaths()))
+        .collect())
+}
+
 fn eval_stroked<E: EvalTracer>(
     evaled_id: E::Id,
     eval_spiros: &[SpiroCurve],
@@ -202,7 +220,7 @@ fn eval_stroked<E: EvalTracer>(
         let contours = spiro
             .stroke_to_cubic(width, &mut dbg.curve_debugger(id))
             .map_err(|e| EvalError::CurveError(id, e))?;
-        out_beziers.extend(contours);
+        out_beziers.extend(remove_self_overlaps(&contours).map_err(|e| EvalError::Boolean(id, e))?);
     }
 
     let id = dbg.stroked(evaled_id, width, &out_beziers);
