@@ -189,29 +189,23 @@ pub trait SegExt {
 
 impl SegExt for PathSeg {
     fn tangents(&self) -> (Vec2, Vec2) {
-        let chord = match self.end() - self.start() {
-            v if v.hypot2() > 0.0 => v.normalize(),
-            _ => (1., 0.).into(),
+        let (t_in, t_out) = match self {
+            PathSeg::Line(l) => (l.p1 - l.p0, l.p1 - l.p0),
+            PathSeg::Quad(q) => (q.p1 - q.p0, q.p2 - q.p1),
+            PathSeg::Cubic(c) => {
+                let gate = |v: Vec2| (v.hypot() > DEGENERATE_EPS).then_some(v);
+                (
+                    gate(c.p1 - c.p0)
+                        .or_else(|| gate(c.p2 - c.p0))
+                        .unwrap_or_else(|| c.p3 - c.p0),
+                    gate(c.p3 - c.p2)
+                        .or_else(|| gate(c.p3 - c.p1))
+                        .unwrap_or_else(|| c.p3 - c.p0),
+                )
+            }
         };
 
-        // Handle degenerate tangents like `PathSeg::tangents` does.
-        let gate = |v: Vec2| (v.hypot() > DEGENERATE_EPS).then_some(v);
-        let (d0, d1) = match self {
-            PathSeg::Line(_) => (chord, chord),
-            PathSeg::Quad(q) => (q.p1 - q.p0, q.p2 - q.p1),
-            PathSeg::Cubic(c) => (
-                gate(c.p1 - c.p0)
-                    .or_else(|| gate(c.p2 - c.p0))
-                    .unwrap_or_else(|| c.p3 - c.p0),
-                gate(c.p3 - c.p2)
-                    .or_else(|| gate(c.p3 - c.p1))
-                    .unwrap_or_else(|| c.p3 - c.p0),
-            ),
-        };
-        (
-            gate(d0).map_or(chord, Vec2::normalize),
-            gate(d1).map_or(chord, Vec2::normalize),
-        )
+        (t_in.normalize(), t_out.normalize())
     }
 }
 
