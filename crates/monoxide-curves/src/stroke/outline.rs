@@ -76,6 +76,10 @@ impl SpiroCurve {
         let accuracy = 1e-4;
         let segs = cubic.segment_iter().map(PathSeg::from).collect_vec();
         let seg_lens = segs.iter().map(|s| s.arclen(accuracy)).collect_vec();
+        debug_assert!(
+            seg_lens.iter().all(|&l| l > 0.),
+            "segment lengths must be strictly positive",
+        );
         let span_lens = span_bounds
             .iter()
             .tuple_windows()
@@ -220,16 +224,7 @@ fn build_side(
         }
     }
 
-    // Ignore segments that are too short to have a meaningful offset.
-    let min_len = 1e-12;
-    let live = seg_lens
-        .iter()
-        .zip(segs)
-        .enumerate()
-        .filter_map(|(i, (&l, s))| {
-            (l > min_len || (s.end() - s.start()).hypot() > min_len).then_some(i)
-        })
-        .collect_vec();
+    let live = (0..segs.len()).collect_vec();
 
     let mut path = BezPath::new();
     let Some(&first) = live.first() else {
@@ -262,9 +257,7 @@ fn build_side(
             continue;
         }
 
-        if (tip_out - tip_in).hypot() > min_len {
-            path.line_to(tip_out);
-        }
+        path.line_to(tip_out);
     }
 
     if is_closed {
@@ -278,12 +271,7 @@ fn build_side(
 /// interpolation does not overshoot or wobble.
 fn knot_slopes(values: &[f64], span_lens: &[f64], is_closed: bool) -> Vec<f64> {
     let n = values.len();
-    let secant = |span: usize| {
-        if span_lens[span] <= 0. {
-            return 0.;
-        }
-        (values[(span + 1) % n] - values[span]) / span_lens[span]
-    };
+    let secant = |span| (values[(span + 1) % n] - values[span]) / span_lens[span];
 
     (0..n)
         .map(|i| {
@@ -293,18 +281,18 @@ fn knot_slopes(values: &[f64], span_lens: &[f64], is_closed: bool) -> Vec<f64> {
                 _ => Some(i - 1),
             };
             let next = (i < span_lens.len()).then_some(i);
-            let (p, q) = match (prev, next) {
-                (Some(p), Some(q)) => (p, q),
+            let (prev, next) = match (prev, next) {
+                (Some(prev), Some(next)) => (prev, next),
                 (Some(s), None) | (None, Some(s)) => return secant(s),
                 (None, None) => return 0.,
             };
 
-            let (d0, d1) = (secant(p), secant(q));
+            let (d0, d1) = (secant(prev), secant(next));
             if d0 * d1 <= 0. {
                 return 0.;
             }
 
-            let (h0, h1) = (span_lens[p], span_lens[q]);
+            let (h0, h1) = (span_lens[prev], span_lens[next]);
             let (w0, w1) = (h1 * 2. + h0, h1 + h0 * 2.);
             (w0 + w1) / (w0 / d0 + w1 / d1)
         })
