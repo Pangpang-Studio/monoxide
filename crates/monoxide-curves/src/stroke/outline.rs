@@ -188,14 +188,37 @@ fn build_side(
     knots: &[(f64, f64)],
     is_closed: bool,
 ) -> BezPath {
-    let profiles = segment_profiles(
-        segs.len(),
-        span_bounds,
-        span_lens,
-        seg_lens,
-        knots,
-        is_closed,
-    );
+    let (normals, shifts): (Vec<_>, Vec<_>) = knots.iter().copied().unzip();
+    let slopes_normal = knot_slopes(&normals, span_lens, is_closed);
+    let slopes_shift = knot_slopes(&shifts, span_lens, is_closed);
+
+    let mut profiles = vec![OffsetProfile::const_(0.); segs.len()];
+    for (span, (&lo, &hi)) in span_bounds.iter().tuple_windows().enumerate() {
+        let next = (span + 1) % knots.len();
+        let len = span_lens[span];
+        let hermite = |values: &[_], slopes: &[_]| Hermite {
+            p0: values[span],
+            m0: slopes[span] * len,
+            p1: values[next],
+            m1: slopes[next] * len,
+        };
+        let normal = hermite(&normals, &slopes_normal);
+        let shift = hermite(&shifts, &slopes_shift);
+
+        let mut done = 0.;
+        for seg in lo..hi {
+            debug_assert!(
+                len > 0.,
+                "illegal span {span} with length {len}; expected positive value",
+            );
+            let (u0, u1) = (done / len, (done + seg_lens[seg]) / len);
+            done += seg_lens[seg];
+            profiles[seg] = OffsetProfile {
+                normal: normal.restrict(u0, u1.max(u0)),
+                shift: shift.restrict(u0, u1.max(u0)),
+            };
+        }
+    }
 
     // Ignore segments that are too short to have a meaningful offset.
     let min_len = 1e-12;
@@ -248,49 +271,6 @@ fn build_side(
         path.close_path();
     }
     path
-}
-
-/// The offset profile of each segment, interpolated between the knots.
-fn segment_profiles(
-    seg_count: usize,
-    span_bounds: &[usize],
-    span_lens: &[f64],
-    seg_lens: &[f64],
-    knots: &[(f64, f64)],
-    is_closed: bool,
-) -> Vec<OffsetProfile> {
-    let (normals, shifts): (Vec<_>, Vec<_>) = knots.iter().copied().unzip();
-    let slopes_normal = knot_slopes(&normals, span_lens, is_closed);
-    let slopes_shift = knot_slopes(&shifts, span_lens, is_closed);
-
-    let mut profiles = vec![OffsetProfile::const_(0.); seg_count];
-    for (span, (&lo, &hi)) in span_bounds.iter().tuple_windows().enumerate() {
-        let next = (span + 1) % knots.len();
-        let len = span_lens[span];
-        let hermite = |values: &[_], slopes: &[_]| Hermite {
-            p0: values[span],
-            m0: slopes[span] * len,
-            p1: values[next],
-            m1: slopes[next] * len,
-        };
-        let normal = hermite(&normals, &slopes_normal);
-        let shift = hermite(&shifts, &slopes_shift);
-
-        let mut done = 0.;
-        for seg in lo..hi {
-            debug_assert!(
-                len > 0.,
-                "illegal span {span} with length {len}; expected positive value",
-            );
-            let (u0, u1) = (done / len, (done + seg_lens[seg]) / len);
-            done += seg_lens[seg];
-            profiles[seg] = OffsetProfile {
-                normal: normal.restrict(u0, u1.max(u0)),
-                shift: shift.restrict(u0, u1.max(u0)),
-            };
-        }
-    }
-    profiles
 }
 
 /// The slope (per unit of arclength) of a monotone cubic interpolant through
