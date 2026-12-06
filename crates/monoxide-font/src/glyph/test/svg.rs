@@ -5,7 +5,7 @@ use std::{
 };
 
 use itertools::Itertools as _;
-use kurbo::{BezPath, ParamCurve as _, ParamCurveNearest as _, PathEl, Shape as _};
+use kurbo::{BezPath, ParamCurve as _, ParamCurveNearest as _, Shape as _};
 use monoxide_curves::{CubicBezier, CubicSegment, point::Point2D};
 use monoxide_script::{ast::Glyph, eval::eval_outline};
 
@@ -155,9 +155,9 @@ pub fn equiv(a: &str, b: &str) -> bool {
     const ACCURACY: f64 = 1e-9;
 
     fn subpaths_count(path: &BezPath) -> usize {
-        path.elements()
-            .iter()
-            .filter(|el| matches!(el, PathEl::MoveTo(_)))
+        path.subpaths()
+            // Remove degenerate subpaths so that the assertion in `equiv` stay realistic.
+            .filter(|&p| BezPath::from_vec(p.to_owned()).perimeter(ACCURACY) > ACCURACY)
             .count()
     }
 
@@ -238,6 +238,17 @@ Z"#)
 L 1.0000 -0.0000
 L 1.0000 -1.0000
 Z"#)
+        ));
+    }
+
+    #[test]
+    fn equiv_degenerate_subpath() {
+        assert!(equiv(
+            &svg(TRIANGLE),
+            &svg(&format!(
+                r#"{TRIANGLE}
+M 0.2127 -0.7000 L 0.2127 -0.7000 Z"#
+            ))
         ));
     }
 
