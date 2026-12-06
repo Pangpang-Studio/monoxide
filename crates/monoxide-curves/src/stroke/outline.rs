@@ -192,6 +192,10 @@ fn build_side(
     knots: &[(f64, f64)],
     is_closed: bool,
 ) -> BezPath {
+    if segs.is_empty() {
+        return BezPath::new();
+    }
+
     let (normals, shifts): (Vec<_>, Vec<_>) = knots.iter().copied().unzip();
     let slopes_normal = knot_slopes(&normals, span_lens, is_closed);
     let slopes_shift = knot_slopes(&shifts, span_lens, is_closed);
@@ -224,25 +228,20 @@ fn build_side(
         }
     }
 
-    let live = (0..segs.len()).collect_vec();
-
     let mut path = BezPath::new();
-    let Some(&first) = live.first() else {
-        return path;
-    };
 
-    path.move_to(profiles[first].applied_seg_start(&segs[first]));
-    for (i, &curr) in live.iter().enumerate() {
+    path.move_to(profiles[0].applied_seg_start(&segs[0]));
+    for (curr, seg_curr) in segs.iter().enumerate() {
         profiles[curr].draw(segs[curr], OFFSET_TOLERANCE, &mut path);
-        let next = match live.get(i + 1) {
-            Some(&next) => next,
-            None if is_closed => first,
-            None => break,
+        let next = match (curr + 1) % segs.len() {
+            0 if is_closed => 0,
+            0 => break,
+            next => next,
         };
 
-        let (seg_curr, seg_next) = (segs[curr], segs[next]);
-        let tip_in = profiles[curr].applied_seg_end(&seg_curr);
-        let tip_out = profiles[next].applied_seg_start(&seg_next);
+        let tip_in = profiles[curr].applied_seg_end(seg_curr);
+        let seg_next = &segs[next];
+        let tip_out = profiles[next].applied_seg_start(seg_next);
 
         if is_corner(seg_curr.tangents().1, seg_next.tangents().0) {
             Corner {
@@ -276,9 +275,9 @@ fn knot_slopes(values: &[f64], span_lens: &[f64], is_closed: bool) -> Vec<f64> {
     (0..n)
         .map(|i| {
             let prev = match i {
+                1.. => Some(i - 1),
                 0 if is_closed => Some(n - 1),
                 0 => None,
-                _ => Some(i - 1),
             };
             let next = (i < span_lens.len()).then_some(i);
             let (prev, next) = match (prev, next) {
