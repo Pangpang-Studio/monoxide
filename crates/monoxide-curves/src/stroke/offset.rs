@@ -209,28 +209,6 @@ impl SegExt for PathSeg {
     }
 }
 
-fn is_degenerate(c: &CubicBez) -> bool {
-    // All control points collinear *and* no turning back: kurbo's offset does
-    // not handle these, but they are equivalent to a line.
-    let chord = c.p3 - c.p0;
-    let len = chord.hypot();
-    if len < DEGENERATE_EPS {
-        return false;
-    }
-
-    let u = chord / len;
-    let scale = len.max((c.p1 - c.p0).hypot()).max((c.p3 - c.p2).hypot());
-
-    let collinear = |p: Point| (p - c.p0).cross(u).abs() <= 1e-9 * scale;
-    let same_side = |v: Vec2| v.dot(u) >= 0.;
-
-    collinear(c.p1)
-        && collinear(c.p2)
-        && same_side(c.p1 - c.p0)
-        && same_side(c.p3 - c.p2)
-        && same_side(c.p2 - c.p1)
-}
-
 /// The offset curve of a cubic, as a source for [`fit_to_bezpath`].
 struct VaryingOffset {
     c: CubicBez,
@@ -258,10 +236,7 @@ impl VaryingOffset {
             return Frame {
                 deriv,
                 turn: 0.,
-                t: match self.c.p3 - self.c.p0 {
-                    v if v.hypot() > DEGENERATE_EPS => v.normalize(),
-                    _ => (1., 0.).into(),
-                },
+                t: (self.c.p3 - self.c.p0).normalize(),
             };
         }
 
@@ -286,9 +261,9 @@ impl VaryingOffset {
         (f.deriv.hypot() - f.turn * n + ds, dn + f.turn * s)
     }
 
-    /// The component of the offset derivative along the source tangent. A
-    /// sign change of this means the offset curve reverses, i.e. has a cusp
-    /// (or a very sharp turn).
+    /// The component of the offset derivative along the source tangent. A sign
+    /// change of this means the offset curve reverses, i.e. has a cusp (or a
+    /// very sharp turn).
     fn cusp_value(&self, t: f64) -> f64 {
         let f = self.frame(t);
         self.deriv_tn(t, &f).0
@@ -308,10 +283,10 @@ impl ParamCurveFit for VaryingOffset {
         let mut tangent = self.deriv_at(t);
         if tangent.hypot() < 1e-9 {
             // At a cusp, look at which side of it we are asked about.
-            const EPS: f64 = 1e-6;
-            tangent = self.deriv_at((t + sign.signum() * EPS).clamp(0.0, 1.0));
-            if tangent.hypot() < 1e-12 {
-                tangent = f.t * self.cusp_value((t + sign.signum() * EPS).clamp(0.0, 1.0));
+            let t1 = (t + sign.signum() * 1e-6).clamp(0., 1.);
+            tangent = match self.deriv_at(t1) {
+                d if d.hypot() >= 1e-12 => d,
+                _ => f.t * self.cusp_value(t1),
             }
         }
         CurveFitSample { p, tangent }
@@ -331,20 +306,20 @@ impl ParamCurveFit for VaryingOffset {
         for i in 1..=SAMPLES {
             let t = range.start + step * i as f64;
             let cur = self.cusp_value(t);
-            if prev * cur < 0.0 {
+            if prev * cur < 0. {
                 let (mut a, mut b) = (prev_t, t);
                 let sa = prev.signum();
+                let mut m = 0.;
                 for _ in 0..50 {
-                    let m = 0.5 * (a + b);
+                    m = a.midpoint(b);
                     if self.cusp_value(m).signum() == sa {
                         a = m;
                     } else {
                         b = m;
                     }
                 }
-                let root = 0.5 * (a + b);
-                if root > range.start + margin && root < range.end - margin {
-                    return Some(root);
+                if range.start + margin < m && m < range.end - margin {
+                    return Some(m);
                 }
             }
             prev_t = t;
@@ -352,6 +327,28 @@ impl ParamCurveFit for VaryingOffset {
         }
         None
     }
+}
+
+fn is_degenerate(c: &CubicBez) -> bool {
+    // All control points collinear *and* no turning back: kurbo's offset does
+    // not handle these, but they are equivalent to a line.
+    let chord = c.p3 - c.p0;
+    let len = chord.hypot();
+    if len < DEGENERATE_EPS {
+        return false;
+    }
+
+    let u = chord / len;
+    let scale = len.max((c.p1 - c.p0).hypot()).max((c.p3 - c.p2).hypot());
+
+    let collinear = |p: Point| (p - c.p0).cross(u).abs() <= 1e-9 * scale;
+    let same_side = |v: Vec2| v.dot(u) >= 0.;
+
+    collinear(c.p1)
+        && collinear(c.p2)
+        && same_side(c.p1 - c.p0)
+        && same_side(c.p3 - c.p2)
+        && same_side(c.p2 - c.p1)
 }
 
 #[cfg(test)]

@@ -83,7 +83,7 @@ impl Corner {
         //
         // This is intentionally much looser than the usual 4: glyphs routinely
         // have sharp corners which are meant to be pointy.
-        let limit = 10.0;
+        let limit = 10.;
 
         (ahead_in && ahead_out && (p - self.pivot).hypot() <= limit * self.distance.abs())
             .then_some(p)
