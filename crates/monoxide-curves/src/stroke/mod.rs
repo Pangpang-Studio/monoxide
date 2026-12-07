@@ -3,7 +3,6 @@
 mod join;
 mod offset;
 mod outline;
-mod roots;
 mod widths;
 
 use monoxide_spiro::{SpiroCp, SpiroCpTy};

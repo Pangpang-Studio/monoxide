@@ -1,20 +1,11 @@
 //! Adaptive isolation of the zeros of a smooth function on an interval.
 
-use std::ops::Range;
+use std::{cmp::Ordering, mem, ops::Range};
 
 use kurbo::common::solve_itp;
 
 /// The interval is first cut into this many cells.
 const CELLS: usize = 8;
-/// A cell that may hide a root is halved at most this many times.
-const MAX_SPLITS: u32 = 16;
-/// A valley of `|g|` is worth a closer look when its estimated bottom is at
-/// most this fraction of the samples around it.
-const DIP_REL: f64 = 0.1;
-/// The accuracy of a bracketed root, relative to the width of its bracket.
-const SOLVER_EPS_REL: f64 = 1e-13;
-/// Roots closer than this, relative to the interval, are the same root.
-pub const MERGE_REL: f64 = 1e-5;
 
 /// A zero of a sampled function.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -25,60 +16,22 @@ pub struct Root {
     pub accurate: bool,
 }
 
+/// A sample of a variable `t` and the value `v` of a function at that point.
 #[derive(Clone, Copy)]
 struct Sample {
     t: f64,
     v: f64,
 }
 
-/// Finds the zeros of `g` on `range`, in increasing order.
-///
-/// Three kinds of zeros are reported:
-///
-/// - sign changes, which are refined by a bracketing solver;
-/// - samples where `|g| <= tol`, including exact zeros;
-/// - zeros where `g` touches zero without changing sign, which are located
-///   only up to the resolution of the subdivision.
-///
-/// A function that is within `tol` of zero over a whole stretch has no isolated
-/// zeros there, and none are reported.
-///
-/// The function is sampled on a coarse grid. Cells are only subdivided when
-/// their samples suggest that a root may hide in them.
-pub fn find_roots(g: impl FnMut(f64) -> f64, range: Range<f64>, tol: f64) -> Vec<Root> {
-    let len = range.end - range.start;
-    if len.is_nan() || len <= 0. {
-        return Vec::new();
-    }
-
-    let mut scan = Scan {
-        g,
-        tol,
-        roots: Vec::new(),
-    };
-    let mut prev = scan.sample(range.start);
-    for i in 1..=CELLS {
-        let t = match i {
-            CELLS => range.end,
-            _ => range.start + len * (i as f64 / CELLS as f64),
-        };
-        let next = scan.sample(t);
-        scan.cell(prev, next, 0);
-        prev = next;
-    }
-
-    let mut roots = scan.roots;
-    merge_roots(&mut roots, len * MERGE_REL);
-    roots
-}
-
 /// Sorts `roots` and merges those that are within `gap` of each other, keeping
 /// the accurate one.
-pub fn merge_roots(roots: &mut Vec<Root>, gap: f64) {
+pub fn merge(mut roots: Vec<Root>, range_len: f64) -> Vec<Root> {
+    // Roots closer than this are considered the same root.
+    let gap = range_len * 1e-5;
     roots.sort_by(|a, b| a.t.total_cmp(&b.t));
 
-    let mut merged: Vec<Root> = Vec::with_capacity(roots.len());
-    for &root in roots.iter() {
+    let mut merged = Vec::<Root>::with_capacity(roots.len());
+    for &root in &*roots {
         match merged.last_mut() {
             Some(prev) if root.t - prev.t <= gap => {
                 if root.accurate && !prev.accurate {
@@ -88,18 +41,62 @@ pub fn merge_roots(roots: &mut Vec<Root>, gap: f64) {
             _ => merged.push(root),
         }
     }
-    *roots = merged;
+    merged
 }
 
-struct Scan<G> {
+/// A scanner that samples a function and looks for roots.
+pub struct Scan<G> {
+    /// The function to scan.
     g: G,
+    /// The tolerance for reporting a root.
     tol: f64,
+    /// The roots found so far.
     roots: Vec<Root>,
 }
 
+impl<G> Scan<G> {
+    pub fn new(g: G, tol: f64) -> Self {
+        Self {
+            g,
+            tol,
+            roots: vec![],
+        }
+    }
+}
+
 impl<G: FnMut(f64) -> f64> Scan<G> {
-    fn sample(&mut self, t: f64) -> Sample {
-        Sample { t, v: (self.g)(t) }
+    /// Finds the zeros of `self.g` on `range`, in increasing order.
+    ///
+    /// Three kinds of zeros are reported:
+    ///
+    /// - Sign changes, which are refined by a bracketing solver.
+    /// - Samples where `|g| <= tol`, including exact zeros.
+    /// - Zeros where `g` touches zero without changing sign, which are located
+    ///   only up to the resolution of the subdivision.
+    ///
+    /// A function that is within `tol` of zero over a whole stretch has no
+    /// isolated zeros there, and none are reported.
+    ///
+    /// The function is sampled on a coarse grid. Cells are only subdivided when
+    /// their samples suggest that a root may hide in them.
+    pub fn find(&mut self, range: Range<f64>) -> Vec<Root> {
+        let range_len = range.end - range.start;
+        if range_len.partial_cmp(&0.) != Some(Ordering::Greater) {
+            return vec![];
+        }
+
+        let mut prev = self.sample(range.start);
+        let step_len = range_len / CELLS as f64;
+        for i in 1..=CELLS {
+            let t = match i {
+                CELLS => range.end,
+                _ => range.start + i as f64 * step_len,
+            };
+            let next = self.sample(t);
+            self.cell(prev, next, 0);
+            prev = next;
+        }
+        merge(mem::take(&mut self.roots), range_len)
     }
 
     /// Looks for roots in the cell `[lo, hi]`.
@@ -107,41 +104,41 @@ impl<G: FnMut(f64) -> f64> Scan<G> {
         let mid = self.sample(lo.t.midpoint(hi.t));
         let samples = [lo, mid, hi];
         let zeros = samples.map(|s| s.v.abs() <= self.tol);
-        if zeros.iter().all(|&z| z) {
+        if zeros == [true; _] {
             return;
         }
-        for (s, _) in samples.iter().zip(zeros).filter(|&(_, z)| z) {
-            self.roots.push(Root {
-                t: s.t,
-                accurate: s.v == 0.,
-            });
+        for (z, Sample { t, v }) in zeros.into_iter().zip(samples) {
+            if z {
+                let accurate = v == 0.;
+                self.roots.push(Root { t, accurate });
+            }
         }
 
+        // From this depth on, the cell is considered narrow enough that we can
+        // stop looking for roots without sign changes.
+        let narrow = depth >= 16;
+
         let flips = |a: Sample, b: Sample| a.v * b.v < 0.;
-        let narrow = depth >= MAX_SPLITS;
         match (flips(lo, mid), flips(mid, hi)) {
             // No sign change: there may still be a pair of roots, or a root
             // touching zero, hidden between the samples.
-            (false, false) => {
-                if narrow || zeros.contains(&true) || !dips(&samples) {
-                    return;
-                }
-            }
+            (false, false) if narrow || zeros.contains(&true) || !dips(&samples) => return,
+            (false, false) => (),
             // A single crossing.
             _ if flips(lo, hi) && (mid.v - lo.v) * (hi.v - mid.v) >= 0. => {
                 self.refine(lo, hi);
                 return;
             }
-            _ if narrow => {
-                if flips(lo, mid) {
+            (f_lm, f_mh) if narrow => {
+                if f_lm {
                     self.refine(lo, mid);
                 }
-                if flips(mid, hi) {
+                if f_mh {
                     self.refine(mid, hi);
                 }
                 return;
             }
-            _ => {}
+            _ => (),
         }
 
         self.cell(lo, mid, depth + 1);
@@ -150,6 +147,10 @@ impl<G: FnMut(f64) -> f64> Scan<G> {
 
     /// Solves for the root in a bracket with a sign change.
     fn refine(&mut self, lo: Sample, hi: Sample) {
+        /// The accuracy of a bracketed root, relative to the width of its
+        /// bracket.
+        const SOLVER_EPS_REL: f64 = 1e-13;
+
         let flip = if lo.v < 0. { 1. } else { -1. };
         let width = hi.t - lo.t;
         let t = solve_itp(
@@ -164,6 +165,10 @@ impl<G: FnMut(f64) -> f64> Scan<G> {
         );
         self.roots.push(Root { t, accurate: true });
     }
+
+    fn sample(&mut self, t: f64) -> Sample {
+        Sample { t, v: (self.g)(t) }
+    }
 }
 
 /// Whether the parabola through three equally spaced samples of the same sign
@@ -171,18 +176,20 @@ impl<G: FnMut(f64) -> f64> Scan<G> {
 /// that the function reaches it.
 fn dips(samples: &[Sample; 3]) -> bool {
     let [a, b, c] = samples.map(|s| s.v.abs());
-    let curvature = (a + c) / 2. - b;
-    let slope = (c - a) / 2.;
+    let curvature = c.midpoint(a) - b;
     if curvature <= 0. {
         return false;
     }
 
     // Measured in half cells from the middle sample.
-    let vertex = -slope / (2. * curvature);
-    if vertex.abs() >= 1. {
+    let slope = c.midpoint(-a);
+    if (slope / (2. * curvature)).abs() >= 1. {
         return false;
     }
-    b - slope * slope / (4. * curvature) <= DIP_REL * a.max(b).max(c)
+
+    // A valley of `|g|` is worth a closer look when its estimated bottom is at
+    // most some fraction of the samples around it.
+    b - slope * slope / (4. * curvature) <= a.max(b).max(c) / 10.
 }
 
 #[cfg(test)]
@@ -190,7 +197,7 @@ mod tests {
     use super::*;
 
     fn roots(g: impl FnMut(f64) -> f64) -> Vec<Root> {
-        find_roots(g, 0.0..1.0, 1e-9)
+        Scan::new(g, 1e-9).find(0.0..1.)
     }
 
     #[test]

@@ -4,6 +4,8 @@
 //! offsets are approximated with [`kurbo::fit_to_bezpath`], using the offset
 //! curve as a [`ParamCurveFit`] source.
 
+mod roots;
+
 use std::{array, iter, ops::Range};
 
 use itertools::Itertools;
@@ -12,8 +14,6 @@ use kurbo::{
     PathSeg, Point, QuadBez, Vec2, common::solve_quadratic, fit_to_bezpath,
     offset::offset_cubic as draw_cubic_const,
 };
-
-use super::roots::{MERGE_REL, Root, find_roots, merge_roots};
 
 /// A cubic Hermite interpolant over `t` in `[0, 1]`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -401,7 +401,8 @@ impl VaryingOffset {
         }
     }
 
-    /// The frame at `t`, where the derivative `deriv` of the source is not zero.
+    /// The frame at `t`, where the derivative `deriv` of the source is not
+    /// zero.
     fn regular_frame(&self, t: f64, deriv: Vec2) -> Frame {
         let speed2 = deriv.hypot2();
         let dd = self.d.deriv().eval(t).to_vec2();
@@ -439,12 +440,14 @@ impl VaryingOffset {
     fn singularities(&self, range: &Range<f64>) -> Vec<Break> {
         let velocity_at = |t: f64| self.velocity(t, &self.frame(t, side_of(t)));
 
-        let components: [fn(Velocity) -> f64; 2] = [|v| v.unit().0, |v| v.unit().1];
-        let mut roots: Vec<Root> = components
-            .into_iter()
-            .flat_map(|comp| find_roots(|t| comp(velocity_at(t)), range.clone(), REL_EPS))
-            .collect();
-        merge_roots(&mut roots, (range.end - range.start) * MERGE_REL);
+        let components = [|v: Velocity| v.unit().0, |v: Velocity| v.unit().1];
+        let roots = roots::merge(
+            components
+                .into_iter()
+                .flat_map(|c| roots::Scan::new(|t| c(velocity_at(t)), REL_EPS).find(range.clone()))
+                .collect_vec(),
+            range.end - range.start,
+        );
 
         roots
             .into_iter()
