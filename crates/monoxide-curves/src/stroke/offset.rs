@@ -210,9 +210,6 @@ const BREAK_MARGIN_REL: f64 = 1e-4;
 /// vanishes, for the direction in which the curve leaves it.
 const LIMIT_STEPS: [f64; 4] = [1e-6, 1e-4, 1e-2, 1e-1];
 
-/// A line shorter than this is a point.
-const DEGENERATE_EPS: f64 = 1e-12;
-
 /// The size of a cubic, as the farthest control point from the start.
 fn cubic_scale(c: &CubicBez) -> f64 {
     [c.p1, c.p2, c.p3]
