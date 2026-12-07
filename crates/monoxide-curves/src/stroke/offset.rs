@@ -136,11 +136,7 @@ impl OffsetProfile {
     /// polynomial.
     fn draw_line(&self, line: Line, out: &mut BezPath) {
         let chord = line.p1 - line.p0;
-        let t = if chord.hypot() > DEGENERATE_EPS {
-            chord.normalize()
-        } else {
-            (1., 0.).into()
-        };
+        let t = chord.normalize();
         let n = t.turn_90();
 
         let (dn, ds) = (self.normal.bezier(), self.shift.bezier());
