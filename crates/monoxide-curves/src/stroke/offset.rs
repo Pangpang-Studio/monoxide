@@ -4,12 +4,16 @@
 //! offsets are approximated with [`kurbo::fit_to_bezpath`], using the offset
 //! curve as a [`ParamCurveFit`] source.
 
-use std::{array, ops::Range};
+use std::{array, iter, ops::Range};
 
+use itertools::Itertools;
 use kurbo::{
     BezPath, CubicBez, CurveFitSample, Line, ParamCurve, ParamCurveDeriv, ParamCurveFit, PathEl,
-    PathSeg, Point, QuadBez, Vec2, fit_to_bezpath, offset::offset_cubic as draw_cubic_const,
+    PathSeg, Point, QuadBez, Vec2, common::solve_quadratic, fit_to_bezpath,
+    offset::offset_cubic as draw_cubic_const,
 };
+
+use super::roots::{MERGE_REL, Root, find_roots, merge_roots};
 
 /// A cubic Hermite interpolant over `t` in `[0, 1]`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -161,21 +165,85 @@ impl OffsetProfile {
             return;
         }
 
-        let src = VaryingOffset {
-            c,
-            d: c.deriv(),
-            profile: *self,
-        };
-        let mut els = fit_to_bezpath(&src, tolerance).into_elements();
-        els.retain(|el| !matches!(el, PathEl::MoveTo(_)));
-        out.extend(els);
+        // Where the derivative of the source vanishes, its tangent generally
+        // flips, and the offset curve jumps from one side to the other. The
+        // fitting only works on continuous pieces, so every piece is fitted on
+        // its own and the jumps are bridged by lines.
+        let cuts = stationary_params(&c);
+        let bounds = iter::once(0.).chain(cuts).chain(iter::once(1.));
+        for (a, b) in bounds.tuple_windows() {
+            let piece = Self {
+                normal: self.normal.restrict(a, b),
+                shift: self.shift.restrict(a, b),
+            };
+            let src = VaryingOffset::new(c.subsegment(a..b), piece);
+
+            let start = src.sample_pt_tangent(0., 1.).p;
+            let far = |p: Point| p.distance(start) > tolerance * 1e-3;
+            if a > 0. && out.current_position().is_none_or(far) {
+                out.line_to(start);
+            }
+
+            let mut els = fit_to_bezpath(&src, tolerance).into_elements();
+            els.retain(|el| !matches!(el, PathEl::MoveTo(_)));
+            out.extend(els);
+        }
     }
 }
 
 /// The tolerance to use for the cubic fitting of offset curves.
 pub const OFFSET_TOLERANCE: f64 = 1e-4;
 
+/// Quantities below this, relative to the magnitude of the terms they are
+/// computed from, are considered to be zero.
+const REL_EPS: f64 = 1e-9;
+
+/// A tangential reversal of the offset curve whose speed is below this
+/// fraction of the typical speed is a sharp turn.
+const SHARP_TURN_REL: f64 = 0.1;
+
+/// A singularity this close to either end of a range, relative to its width, is
+/// not reported to the fitting; the end is treated as the singularity instead.
+const BREAK_MARGIN_REL: f64 = 1e-4;
+
+/// Parametric distances to look at, from a point where the derivative
+/// vanishes, for the direction in which the curve leaves it.
+const LIMIT_STEPS: [f64; 4] = [1e-6, 1e-4, 1e-2, 1e-1];
+
+/// A line shorter than this is a point.
 const DEGENERATE_EPS: f64 = 1e-12;
+
+/// The size of a cubic, as the farthest control point from the start.
+fn cubic_scale(c: &CubicBez) -> f64 {
+    [c.p1, c.p2, c.p3]
+        .into_iter()
+        .map(|p| (p - c.p0).hypot())
+        .fold(0., f64::max)
+}
+
+/// The parameters in `(0, 1)` where the derivative of `c` vanishes.
+fn stationary_params(c: &CubicBez) -> Vec<f64> {
+    let d = c.deriv();
+    let floor = REL_EPS * cubic_scale(c);
+
+    // The derivative `a0 + a1 t + a2 t²`.
+    let a0 = d.p0.to_vec2();
+    let a1 = (d.p1 - d.p0) * 2.;
+    let a2 = d.p0.to_vec2() - d.p1.to_vec2() * 2. + d.p2.to_vec2();
+
+    // A stationary point is a root of both components, so solve for the one
+    // that is better conditioned.
+    let (c0, c1, c2) =
+        if a0.x.abs() + a1.x.abs() + a2.x.abs() >= a0.y.abs() + a1.y.abs() + a2.y.abs() {
+            (a0.x, a1.x, a2.x)
+        } else {
+            (a0.y, a1.y, a2.y)
+        };
+    solve_quadratic(c0, c1, c2)
+        .into_iter()
+        .filter(|&t| 0. < t && t < 1. && d.eval(t).to_vec2().hypot() <= floor)
+        .collect()
+}
 
 pub trait SegExt {
     /// Unit tangents at both ends. Falls back to the chord direction when the
@@ -189,7 +257,8 @@ impl SegExt for PathSeg {
             PathSeg::Line(l) => (l.p1 - l.p0, l.p1 - l.p0),
             PathSeg::Quad(q) => (q.p1 - q.p0, q.p2 - q.p1),
             PathSeg::Cubic(c) => {
-                let gate = |v: Vec2| (v.hypot() > DEGENERATE_EPS).then_some(v);
+                let floor = REL_EPS * cubic_scale(c);
+                let gate = |v: Vec2| (v.hypot() > floor).then_some(v);
                 (
                     gate(c.p1 - c.p0)
                         .or_else(|| gate(c.p2 - c.p0))
@@ -206,11 +275,16 @@ impl SegExt for PathSeg {
 }
 
 /// The offset curve of a cubic, as a source for [`fit_to_bezpath`].
+///
+/// The derivative of the source may only vanish at its ends; see
+/// [`stationary_params`].
 struct VaryingOffset {
     c: CubicBez,
     /// The derivative of `c`.
     d: QuadBez,
     profile: OffsetProfile,
+    /// Derivatives of `c` that are shorter than this are zero.
+    speed_floor: f64,
 }
 
 /// The local frame of the source curve at some `t`.
@@ -223,19 +297,113 @@ struct Frame {
     turn: f64,
 }
 
-impl VaryingOffset {
-    fn frame(&self, t: f64) -> Frame {
-        let deriv = self.d.eval(t).to_vec2();
-        let speed2 = deriv.hypot2();
+impl Frame {
+    /// The vector with the given components in this frame.
+    fn vec(&self, v: Velocity) -> Vec2 {
+        v.t * self.t + v.n * self.t.turn_90()
+    }
+}
 
-        if speed2 < DEGENERATE_EPS * DEGENERATE_EPS {
-            return Frame {
-                deriv,
-                turn: 0.,
-                t: (self.c.p3 - self.c.p0).normalize(),
-            };
+/// The derivative of the offset curve, in the `(T, N)` frame of the source.
+#[derive(Debug, Clone, Copy)]
+struct Velocity {
+    /// The component along the source tangent `T`.
+    t: f64,
+    /// The component along the left normal `N`.
+    n: f64,
+    /// The sum of the magnitudes of the terms that both components are made of.
+    /// Whatever is much smaller than this is the result of cancellation.
+    scale: f64,
+}
+
+/// A place where the offset curve stops, or turns around.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Singularity {
+    /// The speed is zero, and the direction of travel flips discontinuously.
+    /// The derivative says nothing about where the curve is heading.
+    Cusp,
+    /// The speed gets very low without vanishing. The direction of travel turns
+    /// around quickly but continuously, and the derivative is still the
+    /// tangent.
+    SharpTurn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Break {
+    t: f64,
+    kind: Singularity,
+}
+
+impl Velocity {
+    /// Both components, relative to [`Self::scale`].
+    fn unit(self) -> (f64, f64) {
+        match self.scale {
+            s if s > 0. => (self.t / s, self.n / s),
+            _ => (0., 0.),
+        }
+    }
+
+    fn classify(self) -> Option<Singularity> {
+        let (t, n) = self.unit();
+        match t.hypot(n) {
+            speed if speed <= REL_EPS => Some(Singularity::Cusp),
+            speed if speed <= SHARP_TURN_REL => Some(Singularity::SharpTurn),
+            _ => None,
+        }
+    }
+}
+
+/// The side from which a parameter is approached when it is not specified: only
+/// the very end of the range can't be approached from above.
+fn side_of(t: f64) -> f64 {
+    if t >= 1. { -1. } else { 1. }
+}
+
+impl VaryingOffset {
+    fn new(c: CubicBez, profile: OffsetProfile) -> Self {
+        Self {
+            c,
+            d: c.deriv(),
+            profile,
+            speed_floor: REL_EPS * cubic_scale(&c),
+        }
+    }
+
+    /// The frame at `t`. Where the derivative of the source vanishes, the
+    /// tangent has different limits on each side, and `side` picks one.
+    fn frame(&self, t: f64, side: f64) -> Frame {
+        let deriv = self.d.eval(t).to_vec2();
+        if deriv.hypot() > self.speed_floor {
+            return self.regular_frame(t, deriv);
         }
 
+        let dir = side.signum();
+        let limit = LIMIT_STEPS.iter().find_map(|h| {
+            let t1 = (t + dir * h).clamp(0., 1.);
+            let d1 = self.d.eval(t1).to_vec2();
+            (d1.hypot() > self.speed_floor).then(|| self.regular_frame(t1, d1))
+        });
+
+        // The tangents at the ends must agree with `SegExt::tangents`, as the
+        // outline is built around them.
+        let (t_in, t_out) = PathSeg::Cubic(self.c).tangents();
+        let tan = match &limit {
+            _ if t == 0. && dir > 0. => t_in,
+            _ if t == 1. && dir < 0. => t_out,
+            Some(f) => f.t,
+            None if dir > 0. => t_in,
+            None => t_out,
+        };
+        Frame {
+            deriv,
+            t: tan,
+            turn: limit.map_or(0., |f| f.turn),
+        }
+    }
+
+    /// The frame at `t`, where the derivative `deriv` of the source is not zero.
+    fn regular_frame(&self, t: f64, deriv: Vec2) -> Frame {
+        let speed2 = deriv.hypot2();
         let dd = self.d.deriv().eval(t).to_vec2();
         Frame {
             deriv,
@@ -250,78 +418,94 @@ impl VaryingOffset {
             + self.profile.shift.eval(t) * f.t
     }
 
-    /// The derivative of the offset curve, in the `(T, N)` frame.
-    fn deriv_tn(&self, t: f64, f: &Frame) -> (f64, f64) {
+    /// The derivative of the offset curve.
+    fn velocity(&self, t: f64, f: &Frame) -> Velocity {
         let (n, s) = (self.profile.normal.eval(t), self.profile.shift.eval(t));
         let (dn, ds) = (self.profile.normal.deriv(t), self.profile.shift.deriv(t));
-        (f.deriv.hypot() - f.turn * n + ds, dn + f.turn * s)
+        let speed = f.deriv.hypot();
+        Velocity {
+            t: speed - f.turn * n + ds,
+            n: dn + f.turn * s,
+            scale: speed + (f.turn * n).abs() + ds.abs() + dn.abs() + (f.turn * s).abs(),
+        }
     }
 
-    /// The component of the offset derivative along the source tangent. A sign
-    /// change of this means the offset curve reverses, i.e. has a cusp (or a
-    /// very sharp turn).
-    fn cusp_value(&self, t: f64) -> f64 {
-        let f = self.frame(t);
-        self.deriv_tn(t, &f).0
+    /// The singularities of the offset curve within `range`, in order.
+    ///
+    /// The offset curve can only stop or turn around where its derivative is
+    /// small, in which case at least one of the two components of the
+    /// derivative is a root, either by changing sign or by touching zero. So
+    /// find the roots of both, and classify them by the whole derivative.
+    fn singularities(&self, range: &Range<f64>) -> Vec<Break> {
+        let velocity_at = |t: f64| self.velocity(t, &self.frame(t, side_of(t)));
+
+        let components: [fn(Velocity) -> f64; 2] = [|v| v.unit().0, |v| v.unit().1];
+        let mut roots: Vec<Root> = components
+            .into_iter()
+            .flat_map(|comp| find_roots(|t| comp(velocity_at(t)), range.clone(), REL_EPS))
+            .collect();
+        merge_roots(&mut roots, (range.end - range.start) * MERGE_REL);
+
+        roots
+            .into_iter()
+            .filter_map(|root| {
+                let kind = velocity_at(root.t).classify()?;
+                Some(Break { t: root.t, kind })
+            })
+            .collect()
     }
 
-    fn deriv_at(&self, t: f64) -> Vec2 {
-        let f = self.frame(t);
-        let (dt, dn) = self.deriv_tn(t, &f);
-        dt * f.t + dn * f.t.turn_90()
+    /// The direction in which the offset curve leaves (`side > 0`) or arrives
+    /// at (`side < 0`) the point at `t`.
+    fn tangent(&self, t: f64, side: f64, f: &Frame) -> Vec2 {
+        let v = self.velocity(t, f);
+        if v.classify() != Some(Singularity::Cusp) {
+            return f.vec(v);
+        }
+
+        // At a cusp, the derivative is zero and the tangent is only defined on
+        // each side. Take the actual derivative a little inside, and if that
+        // is still zero, the secant to there.
+        let dir = side.signum();
+        let mut last = t;
+        for h in LIMIT_STEPS {
+            last = (t + dir * h).clamp(0., 1.);
+            if last == t {
+                break;
+            }
+
+            let f1 = self.frame(last, side);
+            let v1 = self.velocity(last, &f1);
+            if v1.classify() != Some(Singularity::Cusp) {
+                return f1.vec(v1);
+            }
+        }
+        (self.point(last, &self.frame(last, side)) - self.point(t, f)) * dir
     }
 }
 
 impl ParamCurveFit for VaryingOffset {
     fn sample_pt_tangent(&self, t: f64, sign: f64) -> CurveFitSample {
-        let f = self.frame(t);
-        let p = self.point(t, &f);
-        let mut tangent = self.deriv_at(t);
-        if tangent.hypot() < 1e-9 {
-            // At a cusp, look at which side of it we are asked about.
-            let t1 = (t + sign.signum() * 1e-6).clamp(0., 1.);
-            tangent = match self.deriv_at(t1) {
-                d if d.hypot() >= 1e-12 => d,
-                _ => f.t * self.cusp_value(t1),
-            }
+        let f = self.frame(t, sign);
+        CurveFitSample {
+            p: self.point(t, &f),
+            tangent: self.tangent(t, sign, &f),
         }
-        CurveFitSample { p, tangent }
     }
 
     fn sample_pt_deriv(&self, t: f64) -> (Point, Vec2) {
-        let f = self.frame(t);
-        (self.point(t, &f), self.deriv_at(t))
+        let f = self.frame(t, side_of(t));
+        (self.point(t, &f), f.vec(self.velocity(t, &f)))
     }
 
     fn break_cusp(&self, range: Range<f64>) -> Option<f64> {
-        const SAMPLES: usize = 32;
-        let step = (range.end - range.start) / SAMPLES as f64;
-        let margin = step * 1e-3;
-        let mut prev_t = range.start;
-        let mut prev = self.cusp_value(prev_t);
-        for i in 1..=SAMPLES {
-            let t = range.start + step * i as f64;
-            let cur = self.cusp_value(t);
-            if prev * cur < 0. {
-                let (mut a, mut b) = (prev_t, t);
-                let sa = prev.signum();
-                let mut m = 0.;
-                for _ in 0..50 {
-                    m = a.midpoint(b);
-                    if self.cusp_value(m).signum() == sa {
-                        a = m;
-                    } else {
-                        b = m;
-                    }
-                }
-                if range.start + margin < m && m < range.end - margin {
-                    return Some(m);
-                }
-            }
-            prev_t = t;
-            prev = cur;
-        }
-        None
+        // Not reporting the ends, where the fitting is already told which side
+        // it is on, avoids subdividing forever.
+        let margin = (range.end - range.start) * BREAK_MARGIN_REL;
+        self.singularities(&range)
+            .into_iter()
+            .map(|b| b.t)
+            .find(|&t| range.start + margin < t && t < range.end - margin)
     }
 }
 
@@ -330,7 +514,7 @@ fn is_degenerate(c: &CubicBez) -> bool {
     // not handle these, but they are equivalent to a line.
     let chord = c.p3 - c.p0;
     let len = chord.hypot();
-    if len < DEGENERATE_EPS {
+    if len <= REL_EPS * cubic_scale(c) {
         return false;
     }
 
@@ -367,15 +551,11 @@ mod tests {
     /// The farthest any point of the ideal offset curve is from the fitted
     /// path.
     fn max_deviation(c: CubicBez, profile: &OffsetProfile, path: &BezPath) -> f64 {
-        let src = VaryingOffset {
-            c,
-            d: c.deriv(),
-            profile: *profile,
-        };
+        let src = VaryingOffset::new(c, *profile);
         (0..=200)
             .map(|i| {
                 let t = f64::from(i) / 200.0;
-                let target = src.point(t, &src.frame(t));
+                let target = src.point(t, &src.frame(t, side_of(t)));
                 path.segments()
                     .map(|s| s.nearest(target, 1e-9).distance_sq)
                     .fold(f64::INFINITY, f64::min)
@@ -456,5 +636,130 @@ mod tests {
             assert!((p.y - profile.normal.eval(t)).abs() < 1e-12);
             assert!((p.x - t).abs() < 1e-12);
         }
+    }
+
+    /// A tight bend whose radius of curvature is smaller than the offset.
+    fn tight_bend() -> CubicBez {
+        CubicBez::new((0.0, 0.0), (0.3, 0.0), (0.3, 0.1), (0.0, 0.1))
+    }
+
+    fn offset_normal(p0: f64, p1: f64) -> OffsetProfile {
+        OffsetProfile {
+            normal: Hermite {
+                p0,
+                p1,
+                m0: 0.0,
+                m1: 0.0,
+            },
+            shift: Hermite::ZERO,
+        }
+    }
+
+    #[test]
+    fn constant_offset_has_cusps_with_one_sided_tangents() {
+        let src = VaryingOffset::new(tight_bend(), OffsetProfile::const_(0.1));
+        let found = src.singularities(&(0.0..1.0));
+        assert!(!found.is_empty());
+        for b in found {
+            assert_eq!(b.kind, Singularity::Cusp, "{b:?}");
+
+            let leaving = src.sample_pt_tangent(b.t, 1.0).tangent;
+            let arriving = src.sample_pt_tangent(b.t, -1.0).tangent;
+            assert!(leaving.hypot() > 0. && arriving.hypot() > 0.);
+            assert!(leaving.normalize().dot(arriving.normalize()) < -0.99);
+        }
+    }
+
+    #[test]
+    fn varying_offset_turns_sharply_with_actual_derivative() {
+        let src = VaryingOffset::new(tight_bend(), offset_normal(0.1, 0.12));
+        let found = src.singularities(&(0.0..1.0));
+        assert!(!found.is_empty());
+        for b in found {
+            assert_eq!(b.kind, Singularity::SharpTurn, "{b:?}");
+
+            let leaving = src.sample_pt_tangent(b.t, 1.0).tangent;
+            let arriving = src.sample_pt_tangent(b.t, -1.0).tangent;
+            let (point, deriv) = src.sample_pt_deriv(b.t);
+            assert!(deriv.hypot() > 0.);
+            assert_eq!(leaving, deriv);
+            assert_eq!(arriving, deriv);
+            assert_eq!(point, src.sample_pt_tangent(b.t, 1.0).p);
+        }
+    }
+
+    #[test]
+    fn stationary_offset_without_sign_change_is_a_cusp() {
+        // A straight source with unit speed, and a shift that drives the
+        // offset curve backward exactly enough to touch a standstill at
+        // `t = 0.3` and move forward again.
+        let (k, t0) = (10.0, 0.3);
+        let shift = |t: f64| -t + k * (t - t0).powi(3) / 3.0;
+        let dshift = |t: f64| -1.0 + k * (t - t0).powi(2);
+        let profile = OffsetProfile {
+            normal: Hermite::ZERO,
+            shift: Hermite {
+                p0: shift(0.0),
+                p1: shift(1.0),
+                m0: dshift(0.0),
+                m1: dshift(1.0),
+            },
+        };
+        let line = CubicBez::new((0.0, 0.0), (1. / 3., 0.0), (2. / 3., 0.0), (1.0, 0.0));
+        let src = VaryingOffset::new(line, profile);
+
+        let [found] = src.singularities(&(0.0..1.0))[..] else {
+            panic!("expected a single singularity");
+        };
+        assert_eq!(found.kind, Singularity::Cusp);
+        assert!((found.t - t0).abs() < 1e-4, "{found:?}");
+        assert!(src.break_cusp(0.0..1.0).is_some());
+        // The range is bounded by the singularity, so it is not reported again.
+        assert!(src.break_cusp(found.t..1.0).is_none());
+        assert!(src.break_cusp(0.0..found.t).is_none());
+    }
+
+    #[test]
+    fn cusp_of_source_is_detected_and_bridged() {
+        // The derivative vanishes at `t = 0.5`, where the tangent flips.
+        let c = CubicBez::new((0.0, 0.0), (1.0, 1.0), (-0.5, 1.0), (1.5, 0.0));
+        let [t0] = stationary_params(&c)[..] else {
+            panic!("expected a single stationary point");
+        };
+        assert!((t0 - 0.5).abs() < 1e-9);
+
+        let profile = offset_normal(0.05, 0.06);
+        let path = fitted(PathSeg::Cubic(c), &profile);
+        assert!(path.is_finite());
+        let end = profile.applied_seg_end(&PathSeg::Cubic(c));
+        assert!((path.segments().last().unwrap().end() - end).hypot() < 1e-9);
+
+        // The two sides of the cusp are `2 * 0.055` apart.
+        let jump = path.segments().find_map(|s| match s {
+            PathSeg::Line(l) => Some((l.p1 - l.p0).hypot()),
+            _ => None,
+        });
+        assert!((jump.unwrap() - 0.11).abs() < 1e-3, "{jump:?}");
+    }
+
+    #[test]
+    fn stationary_end_of_source_uses_the_limit_tangent() {
+        // The derivative vanishes at the start: the tangent there is toward
+        // the second control point.
+        let c = CubicBez::new((0.0, 0.0), (0.0, 0.0), (1.0, 1.0), (2.0, 0.0));
+        assert!(stationary_params(&c).is_empty());
+
+        let profile = OffsetProfile {
+            normal: Hermite {
+                p0: 0.05,
+                p1: -0.04,
+                m0: 0.0,
+                m1: 0.1,
+            },
+            shift: Hermite::const_(0.03),
+        };
+        let path = fitted(PathSeg::Cubic(c), &profile);
+        assert!(path.is_finite());
+        assert!(max_deviation(c, &profile, &path) < 2.0 * TOL);
     }
 }
