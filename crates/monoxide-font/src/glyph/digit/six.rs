@@ -17,7 +17,7 @@ pub fn six(cx: &InputContext) -> Glyph {
 
     Glyph::builder()
         .or_outlines(
-            NineShape::new(sbl..sbr, 0.0..cap, mid - stw / 2., ovs)
+            NineShape::new(sbl..sbr, 0.0..cap, mid, ovs)
                 .stroked(stw)
                 .transformed(Affine2D::rotate_about(PI, (mid, cap / 2.))),
         )
