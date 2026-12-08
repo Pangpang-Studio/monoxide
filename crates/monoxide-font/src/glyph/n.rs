@@ -134,7 +134,7 @@ impl IntoOutline for Hook {
         SpiroBuilder::open()
             .insts([
                 // Right side
-                flat!(x + rx, 0.).aligned(Alignment::Right).width(1.1),
+                flat!(x + rx, 0.).aligned(Alignment::Right).width(1.),
                 curl!(x + rx, y + ry / 3.),
                 // Top arc
                 g2!(x + mid_curve_w * 0.9, y_hi - mid_curve_h / 2.).width(1.),
