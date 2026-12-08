@@ -40,6 +40,7 @@ export function svgPen(cvt: DraftToSvgXform, curve: CubicBezier): string {
       path += ` L${p2.x} ${p2.y}`
     }
   }
+  if (curve.closed) path += ' Z'
   return path
 }
 
