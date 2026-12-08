@@ -22,7 +22,7 @@ pub fn nine(cx: &InputContext) -> Glyph {
     } = cx.settings().view();
 
     Glyph::builder()
-        .or_outlines(NineShape::new(sbl..sbr, 0.0..cap, mid - stw / 2., ovs).stroked(stw))
+        .or_outlines(NineShape::new(sbl..sbr, 0.0..cap, mid, ovs).stroked(stw))
         .build()
 }
 
@@ -59,10 +59,8 @@ impl NineShape {
 
         let slash = SpiroBuilder::open().insts([
             // Slash
-            flat!(tip_x, 0.).heading(Dir::D).aligned(Alignment::Middle),
-            corner!(x + mid_curve_w, y_lo + mid_curve_h / 2.)
-                .width(1.)
-                .aligned(Alignment::Right),
+            flat!(tip_x, 0.).heading(Dir::D).aligned(Alignment::Right),
+            corner!(x + mid_curve_w, y_lo + mid_curve_h / 2.).width(1.),
             // Right side
             flat!(right, y_lo + end_curve_h).width(0.),
             curl!(right, y_hi - end_curve_h),
