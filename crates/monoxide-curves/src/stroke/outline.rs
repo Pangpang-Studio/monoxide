@@ -287,11 +287,17 @@ fn knot_slopes(values: &[f64], span_lens: &[f64], is_closed: bool) -> Vec<f64> {
             };
 
             let (d0, d1) = (secant(prev), secant(next));
-            if d0 * d1 <= 0. {
+            let (h0, h1) = (span_lens[prev], span_lens[next]);
+            if d0 * d1 < 0. {
                 return 0.;
             }
-
-            let (h0, h1) = (span_lens[prev], span_lens[next]);
+            if d0 * d1 == 0. {
+                // Entering or leaving a plateau. A flat slope would squeeze the
+                // whole transition into its one span and make its edges bend
+                // abruptly, so lean into it slightly, at the cost of a small
+                // dip on the plateau.
+                return (d0 * h0 + d1 * h1) / (h0 + h1);
+            }
             let (w0, w1) = (h1 * 2. + h0, h1 + h0 * 2.);
             (w0 + w1) / (w0 / d0 + w1 / d1)
         })
@@ -417,6 +423,16 @@ mod tests {
             .map(|p| dist_to(&center, p))
             .fold(0.0, f64::max);
         assert!((max - 0.15).abs() < 2e-3, "{max}");
+    }
+
+    #[test]
+    fn plateau_transitions_are_eased_into() {
+        let lens = [1.; 3];
+        let slopes = knot_slopes(&[0., 0., 1., 1.], &lens, false);
+        assert_eq!(slopes, [0., 0.5, 0.5, 0.]);
+        // Extrema stay flat.
+        let slopes = knot_slopes(&[0., 1., 0.], &lens[..2], false);
+        assert_eq!(slopes[1], 0.);
     }
 
     #[test]
