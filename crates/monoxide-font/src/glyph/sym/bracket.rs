@@ -144,10 +144,10 @@ impl IntoOutline for CurlyBracketShape {
         let curl = SpiroBuilder::open()
             .insts([
                 g4!(x1, y1).heading(Dir::L),
-                g4!(mix(x0, x1, 0.2), mix(y1, y, 1.)),
-                g4!(mix(x0, x1, 0.6), mix(y1, y, 0.75)),
-                g4!(x, mix(y1, y, 0.35)).aligned(aln),
-                g4!(mix(x0, x1, 0.55), mix(y1, y, 0.15)),
+                g4!(mix(x0, x1, 0.2), mix(y1, y, 0.99)),
+                g4!(mix(x0, x1, 0.7), mix(y1, y, 0.75)),
+                g4!(x, mix(y1, y, 0.4)).aligned(aln),
+                g4!(mix(x0, x1, 0.6), mix(y1, y, 0.15)),
                 corner!(x0, y0.midpoint(y1))
                     .heading(Dir::L)
                     .aligned(Alignment::Middle),

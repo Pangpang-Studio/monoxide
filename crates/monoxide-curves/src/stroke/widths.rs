@@ -130,8 +130,8 @@ fn populate_with_interpolation(
             let total_len: f64 = lengths.iter().copied().sum();
             let mut sum = 0.0;
             for l in lengths {
-                sum += l;
                 res.push(width1 + (width2 - width1) * (sum / total_len));
+                sum += l;
             }
         }
     }
@@ -155,12 +155,12 @@ fn populate_with_interpolation(
             let total_len: f64 = lengths_tail.iter().chain(lengths_head).copied().sum();
             let mut sum = 0.0;
             for l in lengths_tail {
-                sum += l;
                 res.push(last_val + (first_val - last_val) * (sum / total_len));
+                sum += l;
             }
             for (idx, &l) in lengths_head.iter().enumerate() {
-                sum += l;
                 res[idx] = last_val + (first_val - last_val) * (sum / total_len);
+                sum += l;
             }
         }
     } else {
@@ -170,4 +170,28 @@ fn populate_with_interpolation(
     }
 
     Ok(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn interpolate(map: &[(usize, f64)], lengths: Vec<f64>, is_closed: bool) -> Vec<f64> {
+        let len = lengths.len();
+        let lengths = LazyCell::new(move || lengths);
+        let map = map.iter().copied().collect();
+        populate_with_interpolation(&map, len, 0.5, is_closed, &lengths).unwrap()
+    }
+
+    #[test]
+    fn interpolation_keeps_values_at_given_knots() {
+        let res = interpolate(&[(0, 0.), (3, 1.)], vec![1.; 4], false);
+        assert_eq!(res, [0., 1. / 3., 2. / 3., 1.]);
+    }
+
+    #[test]
+    fn closed_interpolation_wraps_around() {
+        let res = interpolate(&[(1, 0.), (3, 1.)], vec![1.; 4], true);
+        assert_eq!(res, [0.5, 0., 0.5, 1.]);
+    }
 }
