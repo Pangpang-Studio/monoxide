@@ -9,6 +9,7 @@ use crate::{
         c::CShape,
         o::{IOShape, OCapShape, OShape},
     },
+    math::mix,
     prelude::*,
 };
 
@@ -96,6 +97,8 @@ pub struct SShape<O = OCapShape> {
 }
 
 impl SShape {
+    pub const TOP_CIRCLE_FACT: f64 = 0.49;
+
     pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
         Self {
             o_shape: OCapShape::new(center, radii, ovs),
@@ -107,36 +110,39 @@ impl IntoOutline for SShape {
     fn into_outline(self) -> Arc<OutlineExpr> {
         let o_shape = self.o_shape;
         let Point2D { x, y } = o_shape.center();
-        let Point2D { y: ry, .. } = o_shape.radii();
+        let Point2D { x: rx, y: ry } = o_shape.radii();
         let ovs = o_shape.ovs();
+        let end_curve_h = mix(o_shape.end_curve_h(), ry, 0.1);
+
+        let top_fact = Self::TOP_CIRCLE_FACT;
+        let top_ratio = top_fact / (1. - top_fact);
+        let end_curve_h_top = end_curve_h * top_fact;
+        let end_curve_h_bot = end_curve_h - end_curve_h_top;
 
         let left = o_shape.left();
         let right = o_shape.right();
+        let left1 = mix(x - rx, x, top_ratio);
+        let right1 = mix(x + rx, x, top_ratio);
         let y_hi = y + ry;
         let y_lo = y - ry;
-
-        let hook_h = CShape::from(o_shape).aperture_curve_h();
+        let y = mix(y_lo, y_hi, top_fact);
 
         SpiroBuilder::open()
             .insts([
                 // Top arc
-                g4!(right, y_hi - hook_h)
-                    .heading(Dir::U)
-                    .aligned(Alignment::Right),
-                g4!(x, y_hi + ovs).heading(Dir::L).aligned(Alignment::Right),
-                g4!(left, y_hi - hook_h)
-                    .heading(Dir::D)
-                    .width(1.)
-                    .aligned(Alignment::Right),
+                flat!(right1, y + end_curve_h_top).aligned(Alignment::Right),
+                curl!(right1, y_hi - end_curve_h_top),
+                g4!(x, y_hi + ovs).heading(Dir::L),
+                flat!(left1, y_hi - end_curve_h_top),
+                curl!(left1, y + end_curve_h_top).aligned(Alignment::Right),
                 // Midpoint
-                g4!(x, y).width(1.1).aligned(Alignment::Middle),
+                g4!(x, y).aligned(Alignment::Middle),
                 // Bottom arc
-                g4!(right, y_lo + hook_h)
-                    .heading(Dir::D)
-                    .width(1.)
-                    .aligned(Alignment::Left),
-                g4!(x, y_lo - ovs).heading(Dir::L).aligned(Alignment::Left),
-                g4!(left, y_lo + hook_h).heading(Dir::U).aligned(0.25),
+                flat!(right, y - end_curve_h_bot).aligned(Alignment::Left),
+                curl!(right, y_lo + end_curve_h_bot),
+                g4!(x, y_lo - ovs).heading(Dir::L),
+                flat!(left, y_lo + end_curve_h_bot),
+                curl!(left, y - end_curve_h_bot).aligned(Alignment::Left),
             ])
             .into_outline()
     }
