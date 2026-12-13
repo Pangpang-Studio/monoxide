@@ -54,6 +54,36 @@ pub fn k_cap(cx: &InputContext) -> Glyph {
         .build()
 }
 
+pub fn cyrl_zhe_cap(cx: &InputContext) -> Glyph {
+    let FontParamSettingsView {
+        sbl,
+        sbr,
+        stw,
+        cap,
+        mid,
+        ..
+    } = cx.settings().view();
+
+    let pipe = Rect::new((mid, 0.), (mid, cap));
+    let bar = Rect::new(
+        (mix(mid, sbl, 0.4), cap / 2.),
+        (mix(mid, sbr, 0.4), cap / 2.),
+    );
+    let right = Chevron::new(mix(mid, sbr, 0.5)..sbr, 0.0..cap).stroked(stw * 0.9);
+    let left = right
+        .clone()
+        .transformed(Affine2D::reflect((mid, 0.), (0., 1.)));
+
+    Glyph::builder()
+        .or_outlines([
+            pipe.stroked(stw).into_outline(),
+            bar.stroked(stw).into_outline(),
+            left,
+            right,
+        ])
+        .build()
+}
+
 #[derive(Clone, Debug)]
 pub struct Chevron {
     pub xr: Range<f64>,
