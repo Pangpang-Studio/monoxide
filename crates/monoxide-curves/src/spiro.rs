@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use monoxide_spiro::SpiroCp;
+use monoxide_spiro::{SpiroCp, SpiroCpTy};
 
 use crate::point::Point2D;
 
@@ -13,21 +13,26 @@ use crate::point::Point2D;
 /// (tangent and stroke) are not used.
 #[derive(Debug, Clone, Default)]
 pub struct SpiroCurve {
+    /// The control points of the curve.
+    ///
+    /// Not every control point is a knot of the curve: an
+    /// [`SpiroCpTy::Anchor`] and its [`SpiroCpTy::Handle`] make a single knot.
+    /// See [`Self::knots`].
     pub points: Vec<SpiroCp>,
 
-    /// The overridden tangents at each point. This overrides both the in and
+    /// The overridden tangents at each knot. This overrides both the in and
     /// out tangents at the point. (It makes no sense overriding only one, since
     /// that would make an angled corner with at least one edge with the wrong
     /// stroke width, which is almost always undesirable.)
     pub tangents: BTreeMap<usize, Point2D>,
 
-    /// The factor by which the width of the stroke is multiplied.
+    /// The factor by which the width of the stroke is multiplied, at each knot.
     /// If not provided, interpolates between surrounding points.
     ///
     /// If no points to interpolate, the value is the same as 1.0.
     pub width_factors: BTreeMap<usize, f64>,
 
-    /// The alignment of the stroke at this point.
+    /// The alignment of the stroke at each knot.
     /// If not provided, interpolates between surrounding points.
     /// If no points to interpolate, the value is the same as 0.5.
     ///
@@ -68,6 +73,30 @@ impl SpiroCurve {
 
     pub fn len(&self) -> usize {
         self.points.len()
+    }
+
+    /// The knots of the curve, i.e. the control points where the stroke
+    /// attributes of this curve apply.
+    ///
+    /// This is every control point except for the ones that only give the
+    /// tangent of a preceding [`SpiroCpTy::Anchor`]: its [`SpiroCpTy::Handle`],
+    /// or the [`SpiroCpTy::EndOpen`] that replaces it at the end of an open
+    /// curve.
+    pub fn knots(&self) -> impl Iterator<Item = &SpiroCp> {
+        let prev = std::iter::once(None).chain(self.points.iter().map(Some));
+        self.points
+            .iter()
+            .zip(prev)
+            .filter_map(|(cp, prev)| match (prev, cp.ty) {
+                (_, SpiroCpTy::Handle) => None,
+                (Some(prev), SpiroCpTy::EndOpen) if prev.ty == SpiroCpTy::Anchor => None,
+                (_, _) => Some(cp),
+            })
+    }
+
+    /// The number of [`Self::knots`] in the curve.
+    pub fn knot_count(&self) -> usize {
+        self.knots().count()
     }
 
     #[must_use]

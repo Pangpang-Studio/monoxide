@@ -44,14 +44,14 @@ pub fn solve_stroke_attrs(
 
     let width_factors = populate_with_interpolation(
         &curve.width_factors,
-        curve.len(),
+        curve.knot_count(),
         default_width_factor(),
         is_closed,
         &curve_lengths,
     )?;
     let alignments = populate_with_interpolation(
         &curve.alignment,
-        curve.len(),
+        curve.knot_count(),
         default_alignment(),
         is_closed,
         &curve_lengths,
@@ -69,7 +69,7 @@ fn calc_curve_lengths(
     indices: &[usize],
 ) -> Result<Vec<f64>> {
     let max_error = 0.001;
-    let mut lengths = Vec::with_capacity(curve.len());
+    let mut lengths = Vec::with_capacity(curve.knot_count());
     let arclen = |seg| PathSeg::from(cubic.segment(seg).unwrap()).arclen(max_error);
     for &[from, to] in indices.array_windows() {
         lengths.push((from..to).map(arclen).sum());
@@ -80,7 +80,7 @@ fn calc_curve_lengths(
             .map(arclen)
             .sum(),
     );
-    if lengths.len() != curve.len() {
+    if lengths.len() != curve.knot_count() {
         return Err(Error::internal("length calculation mismatch"));
     }
     Ok(lengths)

@@ -101,7 +101,48 @@ macro_rules! curl {
     };
 }
 
+/// Convenience macro to create an anchor: a pair of [`SpiroInst`]s of type
+/// [`SpiroCpTy::Anchor`] and [`SpiroCpTy::Handle`], as an array.
+///
+/// An anchor is a point with a fixed `tangent` and zero curvature on both
+/// sides, i.e. as if a [`flat`] and a [`curl`] are at the same point. The
+/// tangent only gives a direction, but it must not be zero.
+///
+/// The pair is a single knot of the curve. Add it with
+/// [`SpiroBuilder::insts`]. Attributes such as [`SpiroInst::aligned`] and
+/// [`SpiroInst::heading`] are taken from the anchor; the handle ignores them,
+/// so they can be set on the pair with [`array::map`].
+///
+/// # Examples
+/// ```
+/// # use monoxide_script::{anchor, dsl::SpiroBuilder, g4};
+/// let curve = SpiroBuilder::open()
+///     .insts(anchor!((3., 4.), (0., 1.)).map(|i| i.width(1.2)))
+///     .insts([g4!(5., 6.)])
+///     .build();
+/// # _ = curve;
+/// ```
+#[macro_export]
+macro_rules! anchor {
+    ($pt:expr, $tangent:expr $(,)?) => {
+        $crate::dsl::SpiroInst::anchor($pt, $tangent)
+    };
+}
+
 impl SpiroInst {
+    /// Creates an anchor at `pt` with the given `tangent`, as the anchor
+    /// followed by its handle.
+    ///
+    /// See [`anchor`] for details.
+    pub fn anchor(pt: impl Into<Point2D>, tangent: impl Into<Point2D>) -> [Self; 2] {
+        let (pt, tangent) = (pt.into(), tangent.into());
+        let handle = Point2D::new(pt.x + tangent.x, pt.y + tangent.y);
+        [
+            SpiroCpTy::Anchor.at(pt).into(),
+            SpiroCpTy::Handle.at(handle).into(),
+        ]
+    }
+
     pub fn heading(mut self, pt: impl Into<Point2D>) -> Self {
         self.opts.heading = Some(pt.into());
         self
@@ -135,8 +176,13 @@ impl SpiroBuilder {
     }
 
     pub fn inst(mut self, inst: SpiroInst) -> Self {
-        let point_idx = self.curve.points.len();
+        // Attributes are indexed by knots, not by control points.
+        let point_idx = self.curve.knot_count();
         self.curve.points.push(inst.pt);
+        if inst.pt.ty == SpiroCpTy::Handle {
+            return self;
+        }
+
         if let Some(tan) = inst.opts.heading {
             self.curve.tangents.insert(point_idx, tan.normalize());
         }
@@ -158,6 +204,8 @@ impl SpiroBuilder {
 
     pub fn build(mut self) -> OutlineExpr {
         if !self.should_close && !self.curve.points.is_empty() {
+            // If the first or the last instruction is an anchor, its handle is
+            // replaced instead, which keeps the tangent at the end.
             self.curve.points.last_mut().unwrap().ty = SpiroCpTy::EndOpen;
             self.curve.points.first_mut().unwrap().ty = SpiroCpTy::Open;
         }

@@ -34,6 +34,16 @@ pub enum CpTy {
     Flat = b'[',
     /// Also known as "right".
     Curl = b']',
+    /// A knot that the curve passes through with a fixed tangent.
+    ///
+    /// This must be immediately followed by a [`CpTy::Handle`], which gives
+    /// the tangent direction.
+    /// It behaves like a [`CpTy::Flat`] and a [`CpTy::Curl`] at the same point.
+    Anchor = b'a',
+    /// The tangent direction of the preceding [`CpTy::Anchor`].
+    ///
+    /// This is not a knot by itself, and it must not coincide with the anchor.
+    Handle = b'h',
     Open = b'{',
     EndOpen = b'}',
 }
@@ -44,9 +54,9 @@ impl CpTy {
         use CpTy::*;
 
         match (self, other) {
-            (G4 | Curl, _) | (_, G4 | Flat) => 4,
+            (G4 | Curl | Handle, _) | (_, G4 | Flat | Anchor) => 4,
             (G2, G2) => 2,
-            (G2, EndOpen | Corner | Curl) | (Open | Corner | Flat, G2) => 1,
+            (G2, EndOpen | Corner | Curl | Handle) | (Open | Corner | Flat | Anchor, G2) => 1,
             _ => 0,
         }
     }
@@ -62,6 +72,8 @@ impl TryFrom<u8> for CpTy {
             b'c' => Ok(Self::G2),
             b'[' => Ok(Self::Flat),
             b']' => Ok(Self::Curl),
+            b'a' => Ok(Self::Anchor),
+            b'h' => Ok(Self::Handle),
             b'{' => Ok(Self::Open),
             b'}' => Ok(Self::EndOpen),
             i => Err(i),
@@ -122,7 +134,46 @@ impl Seg {
 pub struct Segs(pub Vec<Seg>);
 
 impl Segs {
-    fn new(src: &[Cp]) -> Self {
+    /// Checks that every [`CpTy::Anchor`] is paired with a [`CpTy::Handle`]
+    /// at a different position.
+    ///
+    /// The only exceptions are the open ends of a curve: an anchor may be
+    /// followed by the final [`CpTy::EndOpen`], and a handle may follow the
+    /// initial [`CpTy::Open`]. These stand in for the handle and the anchor
+    /// respectively.
+    fn check_anchors(src: &[Cp]) -> Result<()> {
+        let n = src.len();
+        if src[0].ty == CpTy::Handle || src[n - 1].ty == CpTy::Anchor {
+            return Err(Error::UnpairedAnchor(if src[0].ty == CpTy::Handle {
+                0
+            } else {
+                n - 1
+            }));
+        }
+
+        for (i, cp) in src.iter().enumerate() {
+            let pair = match cp.ty {
+                CpTy::Anchor => {
+                    let next = &src[i + 1];
+                    (next.ty == CpTy::Handle || (i == n - 2 && next.ty == CpTy::EndOpen))
+                        .then_some(next)
+                }
+                CpTy::Handle => {
+                    let prev = &src[i - 1];
+                    (prev.ty == CpTy::Anchor || (i == 1 && prev.ty == CpTy::Open)).then_some(prev)
+                }
+                _ => continue,
+            };
+            if pair.is_none_or(|p| p.pt == cp.pt) {
+                return Err(Error::UnpairedAnchor(i));
+            }
+        }
+        Ok(())
+    }
+
+    fn new(src: &[Cp]) -> Result<Self> {
+        Self::check_anchors(src)?;
+
         let n = src.len();
         let is_open = src[0].ty == CpTy::Open;
         let n_seg = n - usize::from(is_open);
@@ -134,6 +185,12 @@ impl Segs {
         r[n_seg].cp = src[n_seg % n];
 
         for i in 0..n_seg {
+            // The segment from an anchor points to its handle, but the one
+            // from a handle starts at the anchor, with the direction of the
+            // former being used as the tangent at the latter.
+            if r[i].ty() == CpTy::Handle {
+                r[i].cp.pt = r[i - 1].cp.pt;
+            }
             let dx = r[i + 1].x() - r[i].x();
             let dy = r[i + 1].y() - r[i].y();
             r[i].ch = dx.hypot(dy);
@@ -149,7 +206,7 @@ impl Segs {
             i_last = i;
         }
 
-        Self(r)
+        Ok(Self(r))
     }
 
     fn count(&self, n_seg: usize) -> usize {
@@ -179,7 +236,7 @@ impl Segs {
             CpTy::G2 => nmat - 1,
             _ => 0,
         };
-        if is_cyclic && s[0].ty() == CpTy::Flat {
+        if is_cyclic && matches!(s[0].ty(), CpTy::Flat | CpTy::Anchor) {
             let mut scanned_i = 0;
             let mut scanned_j = 0;
             let mut scanned_jj = 0;
@@ -242,7 +299,10 @@ impl Segs {
             s[i].ends_and_pderivs(jinc, &mut ends, &mut derivs);
 
             /* constraints crossing LEFT */
-            if matches!(ty0, CpTy::G4 | CpTy::G2 | CpTy::Flat | CpTy::Curl) {
+            if matches!(
+                ty0,
+                CpTy::G4 | CpTy::G2 | CpTy::Flat | CpTy::Curl | CpTy::Anchor | CpTy::Handle
+            ) {
                 jthl = jj % nmat;
                 jj += 1;
                 jj %= nmat;
@@ -258,7 +318,11 @@ impl Segs {
             }
 
             /* constraints on LEFT */
-            if matches!(ty0, CpTy::Flat | CpTy::Corner | CpTy::Open | CpTy::G2) && jinc == 4 {
+            if matches!(
+                ty0,
+                CpTy::Flat | CpTy::Anchor | CpTy::Corner | CpTy::Open | CpTy::G2
+            ) && jinc == 4
+            {
                 if ty0 != CpTy::G2 {
                     jk1l = jj;
                     jj += 1;
@@ -268,7 +332,11 @@ impl Segs {
             }
 
             /* constraints on RIGHT */
-            if matches!(ty1, CpTy::Curl | CpTy::Corner | CpTy::EndOpen | CpTy::G2) && jinc == 4 {
+            if matches!(
+                ty1,
+                CpTy::Curl | CpTy::Handle | CpTy::Corner | CpTy::EndOpen | CpTy::G2
+            ) && jinc == 4
+            {
                 if ty1 != CpTy::G2 {
                     jk1r = jj;
                     jj += 1;
@@ -278,7 +346,10 @@ impl Segs {
             }
 
             /* constraints crossing RIGHT */
-            if matches!(ty1, CpTy::G4 | CpTy::G2 | CpTy::Flat | CpTy::Curl) {
+            if matches!(
+                ty1,
+                CpTy::G4 | CpTy::G2 | CpTy::Flat | CpTy::Curl | CpTy::Anchor | CpTy::Handle
+            ) {
                 jj %= nmat;
                 jthr = jj;
                 jk0r = (jj + 1) % nmat;
@@ -378,19 +449,34 @@ impl Segs {
         }
     }
 
-    pub(crate) fn render_bez<C: Ctx>(&self, ctx: &mut C, n_seg: usize, delta: f64) {
+    pub(crate) fn render_bez<C: Ctx>(&self, ctx: &mut C, delta: f64) {
         let s = &self.0;
-        let n_seg = n_seg - usize::from(s[0].ty() == CpTy::Open);
+        let is_open = s[0].ty() == CpTy::Open;
+        // The last element is only there to close the final segment.
+        let mut n_seg = s.len() - 1;
+        if is_open && n_seg > 0 && s[n_seg - 1].ty() == CpTy::Anchor {
+            // The curve ends at the anchor, and the final segment from it is
+            // only there to carry its tangent.
+            n_seg -= 1;
+        }
 
-        for (i, [p0, p1]) in s.array_windows().enumerate().take(n_seg) {
-            let (p0, p1) = (p0.pt(), p1.pt());
-
+        let (mut i, mut knot) = (0, 0);
+        while i < n_seg {
             if i == 0 {
-                ctx.move_to(p0);
+                ctx.move_to(s[0].pt());
+                if n_seg > 1 && s[1].ty() == CpTy::Handle {
+                    i += 1;
+                }
+            } else if s[i].ty() == CpTy::Anchor {
+                // An anchor and its handle form a single knot, and the actual
+                // segment starts at the latter.
+                i += 1;
             }
 
-            ctx.mark_knot(i);
-            Arc::new(s[i].ks, p0, p1).render_bez(ctx, delta);
+            ctx.mark_knot(knot);
+            Arc::new(s[i].ks, s[i].pt(), s[i + 1].pt()).render_bez(ctx, delta);
+            i += 1;
+            knot += 1;
         }
     }
 
@@ -414,7 +500,7 @@ impl Segs {
         }
 
         let n_seg = n - usize::from(head.ty == CpTy::Open);
-        let mut segs = Self::new(cps);
+        let mut segs = Self::new(cps)?;
         segs.solve(n_seg);
         Ok(segs)
     }

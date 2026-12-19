@@ -26,7 +26,7 @@ pub fn bezier<C: Ctx>(
 
     ctx.start();
     let segs = Segs::from_cps(&mut cps, is_closed)?;
-    segs.render_bez(ctx, segs.0.len(), delta);
+    segs.render_bez(ctx, delta);
     ctx.end();
 
     Ok(())

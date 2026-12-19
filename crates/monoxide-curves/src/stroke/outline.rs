@@ -58,7 +58,7 @@ impl SpiroCurve {
             // Open curves don't have the last knot logged.
             bounds.push(cubic.segment_count());
         }
-        let knot_count = self.points.len();
+        let knot_count = self.knot_count();
         let span_count = knot_count - usize::from(!is_closed);
         // The segments of the last span end at the end of the curve.
         let mut span_bounds = bounds.clone();
@@ -90,7 +90,7 @@ impl SpiroCurve {
         // right side respectively.
         let mut left_knots = Vec::with_capacity(knot_count);
         let mut right_knots = Vec::with_capacity(knot_count);
-        for (idx, cp) in self.points.iter().enumerate() {
+        for (idx, cp) in self.knots().enumerate() {
             let shear = knot_shear(self, &segs, &bounds, idx, is_closed);
             let w = width * attrs.width_factors[idx];
             let aln = attrs.alignments[idx];
@@ -451,5 +451,35 @@ mod tests {
         let moved = sheared[0].start - plain[0].start;
         assert!(moved.hypot() > 1e-3);
         assert!(moved.cross(tan).abs() < 1e-9, "{moved:?}");
+    }
+
+    #[test]
+    fn anchors_are_single_knots_with_attributes() {
+        use SpiroCpTy::*;
+
+        // An anchor + handle pair in the middle, and an anchor ending the curve.
+        let mut curve = SpiroCurve::from_points(
+            vec![
+                cp(0.0, 0.0, Open),
+                cp(1.0, 1.0, Anchor),
+                cp(2.0, 1.0, Handle),
+                cp(3.0, 0.0, G4),
+                cp(4.0, 1.0, Anchor),
+                cp(4.0, 2.0, EndOpen),
+            ],
+            false,
+        );
+        assert_eq!(curve.knot_count(), 4);
+        curve.alignment.insert(1, 0.0);
+        curve.alignment.insert(2, 1.0);
+
+        let out = curve.stroke_to_cubic(0.1, &mut ()).unwrap();
+        let bb = kurbo::Shape::bounding_box(&out[0].to_kurbo());
+        // The curve ends at the anchor, so it does not reach the handle.
+        assert!(bb.y1 < 2.0, "{bb:?}");
+        // At the anchor, the stroke is perpendicular to the (horizontal) tangent.
+        let near = |p: kurbo::Point, q: (f64, f64)| (p.x - q.0).hypot(p.y - q.1) < 1e-6;
+        let on = |q| out[0].to_kurbo().segments().any(|s| near(s.eval(0.0), q));
+        assert!(on((1.0, 1.0)) || on((1.0, 1.1)) || on((1.0, 0.9)));
     }
 }
