@@ -48,6 +48,8 @@ struct HookedSShape {
 }
 
 impl HookedSShape {
+    pub const TOP_CIRCLE_FACT: f64 = 0.49;
+
     pub fn new(center: impl Into<Point2D>, radii: impl Into<Point2D>, ovs: f64) -> Self {
         Self {
             o_shape: OShape::new(center, radii, ovs),
@@ -61,32 +63,47 @@ impl IntoOutline for HookedSShape {
         let Point2D { x, y } = o_shape.center();
         let Point2D { x: rx, y: ry } = o_shape.radii();
         let ovs = o_shape.ovs();
+        let end_curve_h = mix(o_shape.end_curve_h(), ry, 0.1);
 
-        let mid_curve_w = o_shape.mid_curve_w();
-        let mid_curve_h = o_shape.mid_curve_h();
+        let top_fact = Self::TOP_CIRCLE_FACT;
+        let top_ratio = top_fact / (1. - top_fact);
+        let end_curve_h_top = end_curve_h * top_fact;
+        let end_curve_h_bot = end_curve_h - end_curve_h_top;
+
+        let left = o_shape.left();
+        let right = o_shape.right();
+        let left1 = mix(x - rx, x, top_ratio);
+        let right1 = mix(x + rx, x, top_ratio);
+        let y_hi = y + ry;
+        let y_lo = y - ry;
+        let y = mix(y_lo, y_hi, top_fact);
 
         let c_shape = CShape { o_shape };
         let aperture_curve_h_hi = c_shape.aperture_curve_h_hi();
 
-        let y_hi = y + ry;
-        let y_lo = y - ry;
+        let mx = x / 3.;
+        let my = y / 200.;
+        let m_aln = 0.25;
 
         SpiroBuilder::open()
             .insts([
                 // Top arc
-                g4!(x + mid_curve_w, y_hi - aperture_curve_h_hi * 0.75),
-                corner!(x + mid_curve_w, y_hi - mid_curve_h * 0.8),
+                g4!(right1, y_hi - aperture_curve_h_hi * 0.75),
+                flat!(right1, y + end_curve_h_top).aligned(Alignment::Right),
+                curl!(right1, y_hi - end_curve_h_top),
                 g4!(x, y_hi + ovs).heading(Dir::L),
-                g4!(x - mid_curve_w, y_hi - mid_curve_h * 0.8).aligned(Alignment::Right),
+                flat!(left1, y_hi - end_curve_h_top),
+                curl!(left1, y + end_curve_h_top).aligned(Alignment::Right),
                 // Midpoint
+                g4!(x - mx, y - my).aligned(1. - m_aln),
                 g4!(x, y).aligned(Alignment::Middle),
+                g4!(x + mx, y + my).aligned(m_aln),
                 // Bottom arc
-                g4!(x + mid_curve_w, y_lo + mid_curve_h * 0.8).aligned(Alignment::Left),
-                g4!(x, y_lo - ovs).heading(Dir::L).aligned(Alignment::Left),
-                g4!(x - mid_curve_w, y_lo + mid_curve_h * 0.75).aligned(0.1),
-                g4!(x - rx, y_lo + mid_curve_h * 1.75)
-                    .heading(Dir::U)
-                    .aligned(0.15),
+                flat!(right, y - end_curve_h_bot).aligned(Alignment::Left),
+                curl!(right, y_lo + end_curve_h_bot),
+                g4!(x, y_lo - ovs).heading(Dir::L),
+                flat!(left, y_lo + end_curve_h_bot),
+                curl!(left, y - end_curve_h_bot).aligned(Alignment::Left),
             ])
             .into_outline()
     }
