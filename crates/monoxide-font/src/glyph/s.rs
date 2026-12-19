@@ -144,6 +144,10 @@ impl IntoOutline for SShape {
         let y_lo = y - ry;
         let y = mix(y_lo, y_hi, top_fact);
 
+        let mx = x / 3.;
+        let my = -y / 20.;
+        let m_aln = 0.3;
+
         SpiroBuilder::open()
             .insts([
                 // Top arc
@@ -153,7 +157,9 @@ impl IntoOutline for SShape {
                 flat!(left1, y_hi - end_curve_h_top),
                 curl!(left1, y + end_curve_h_top).aligned(Alignment::Right),
                 // Midpoint
+                g4!(x - mx, y - my).aligned(1. - m_aln),
                 g4!(x, y).aligned(Alignment::Middle),
+                g4!(x + mx, y + my).aligned(m_aln),
                 // Bottom arc
                 flat!(right, y - end_curve_h_bot).aligned(Alignment::Left),
                 curl!(right, y_lo + end_curve_h_bot),
