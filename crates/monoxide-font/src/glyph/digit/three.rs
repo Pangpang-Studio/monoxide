@@ -51,7 +51,7 @@ impl IntoOutlines for ThreeShape {
         let Point2D { x: rx, y: ry } = o_shape.radii();
         let ovs = o_shape.ovs();
         let end_curve_h = mix(o_shape.end_curve_h(), ry, 0.1);
-        let mid_curve_h = o_shape.mid_curve_h() / 6.;
+        let mid_curve_h = o_shape.mid_curve_h() / 5.;
 
         let top_fact = Self::TOP_BOWL_FACT;
         let top_ratio = top_fact / (1. - top_fact);
@@ -68,7 +68,7 @@ impl IntoOutlines for ThreeShape {
         let y_lo = y - ry;
         let y = mix(y_lo, y_hi, top_fact);
 
-        let midpoint = |cp: SpiroInst| cp.width(0.8).aligned(Alignment::Middle);
+        let midpoint = |cp: SpiroInst| cp.width(0.9).aligned(Alignment::Middle);
         let x_midpoint_l = mix(left, x, 0.2);
 
         let top = SpiroBuilder::open().insts([
@@ -79,9 +79,7 @@ impl IntoOutlines for ThreeShape {
             curl!(left1, y_hi - end_curve_h_top),
             g4!(x, y_hi + ovs).heading(Dir::L),
             flat!(right1, y_hi - end_curve_h_top),
-            curl!(right1, y + end_curve_h_top)
-                .width(1.)
-                .aligned(Alignment::Left),
+            curl!(right1, y + end_curve_h_top).aligned(Alignment::Left),
             // Midpoint
             midpoint(flat!(x, y + mid_curve_h_top)),
             midpoint(curl!(x_midpoint_l, y)).heading(Dir::L),
@@ -92,9 +90,7 @@ impl IntoOutlines for ThreeShape {
             midpoint(flat!(x_midpoint_l, y)).heading(Dir::R),
             midpoint(curl!(x, y - mid_curve_h_bot)),
             // Bottom arc
-            flat!(right, y - end_curve_h_bot)
-                .width(1.)
-                .aligned(Alignment::Left),
+            flat!(right, y - end_curve_h_bot).aligned(Alignment::Left),
             curl!(right, y_lo + end_curve_h_bot),
             g4!(x, y_lo - ovs).heading(Dir::L),
             flat!(left, y_lo + end_curve_h_bot),
