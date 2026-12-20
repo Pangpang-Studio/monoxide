@@ -57,34 +57,22 @@ impl IntoOutline for Hook {
         let ovs = o_shape.ovs();
 
         let left = o_shape.left();
-        let left1 = x - rx;
-        let right1 = x + rx;
+        let right = x + rx;
         let y_hi = y + ry;
         let y_lo = y - ry;
-
         let hook_h = CShape::from(o_shape).aperture_curve_h();
 
+        // Trace the inside of the hook and continue along the upper edge of
+        // the diagonal. The lower cut meets the base at its top-left corner.
         SpiroBuilder::open()
             .insts([
-                // Top arc
-                g4!(left, y_hi - hook_h)
-                    .width(1.)
+                g4!(left + stw, y_hi - hook_h)
                     .heading(Dir::U)
-                    .aligned(Alignment::Left),
-                g4!(x, y_hi + ovs).heading(Dir::L),
-                g4!(right1, y_hi - hook_h)
-                    .width(1.1)
-                    .heading(Dir::D)
-                    .aligned(Alignment::Left),
-                // Midpoint
-                flat!(x, y_lo + y * 0.7)
-                    .width(1.1)
-                    .aligned(Alignment::Middle),
-                // Bottom arc
-                corner!(left1, y_lo + stw)
-                    .width(1.)
-                    .heading(Dir::D)
                     .aligned(Alignment::Right),
+                g4!(x, y_hi + ovs - stw),
+                g4!(right - stw, y_hi - hook_h),
+                flat!(x - stw / 2., y_lo + ry * 0.7),
+                corner!(left, y_lo + stw).heading(Dir::D),
             ])
             .stroked(stw)
     }
