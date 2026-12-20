@@ -63,7 +63,7 @@ impl GShape {
             .stroked(stw)
             .into_outline();
         let hook = Hook::new((mid, mih - dsc), (mid - sbl, mih), ovs)
-            .stroked(1.05 * stw)
+            .stroked(stw)
             .transformed(Affine2D::reflect((0., xh / 2.), (1., 0.)));
 
         Self { bowl, hook }
@@ -105,7 +105,7 @@ impl IntoOutline for Hook {
         SpiroBuilder::open()
             .insts([
                 // Right side
-                flat!(x + rx, 0.).aligned(Alignment::Right).width(1.1),
+                flat!(x + rx, 0.).aligned(Alignment::Right).width(1.),
                 curl!(x + rx, y + ry / 3.),
                 // Top arc
                 g4!(x + mid_curve_w * 0.9, y_hi - mid_curve_h / 2.).width(1.),
