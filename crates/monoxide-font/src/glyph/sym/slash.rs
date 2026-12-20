@@ -15,7 +15,7 @@ pub fn slash(cx: &InputContext) -> Glyph {
     let ovs = -dsc / 2.;
     let slash = Slash::new(sbl..sbr, (-ovs)..(cap + ovs));
 
-    Glyph::builder().outline(slash.stroked(stw * 1.05)).build()
+    Glyph::builder().outline(slash.stroked(stw)).build()
 }
 
 pub fn backslash(cx: &InputContext) -> Glyph {

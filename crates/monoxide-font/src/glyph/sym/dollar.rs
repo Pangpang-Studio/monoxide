@@ -1,7 +1,7 @@
 use monoxide_script::prelude::*;
 
 use super::tick::Tick;
-use crate::{InputContext, glyph::s::SShape, prelude::*};
+use crate::{InputContext, glyph::s::round_s, prelude::*};
 
 pub fn dollar(cx: &InputContext) -> Glyph {
     let FontParamSettingsView {
@@ -26,7 +26,7 @@ pub fn dollar(cx: &InputContext) -> Glyph {
     Glyph::builder()
         .or_outlines([
             tick_hi,
-            SShape::new((mid, cap / 2.), (mid - sbl, cap * 0.45), ovs).stroked(stw),
+            round_s(mid, cap / 2., mid - sbl, cap * 0.45 + ovs, stw),
             tick_lo,
         ])
         .build()
