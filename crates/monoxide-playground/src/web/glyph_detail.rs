@@ -333,3 +333,24 @@ fn kind_to_string(kind: &DebugPointKind) -> &'static str {
         DebugPointKind::Hidden => "hidden",
     }
 }
+
+#[test]
+fn stroked_spiro_shows_the_centerline_and_the_filled_outline() {
+    let stroke = SpiroBuilder::open()
+        .insts([g4!(0., 0.), g4!(1., 0.)])
+        .stroked(0.1);
+    let mut tracer = GlyphDetailTracer::new();
+    let mut out = Vec::new();
+    let id = eval_outline(&stroke, &mut out, &mut tracer).unwrap();
+    let steps = tracer.construction();
+    let ConstructionKind::Stroke { parent, curve, .. } = &steps[id].kind else {
+        panic!("expected a stroke");
+    };
+    assert_eq!(curve, &out);
+    let centers = steps[*parent].result_curve.as_ref().unwrap();
+    assert_eq!(centers.len(), 1);
+    assert!(!centers[0].closed);
+    let preview = steps[id].result_curve.as_ref().unwrap();
+    assert_eq!(&preview[..1], centers);
+    assert_eq!(&preview[1..], out);
+}

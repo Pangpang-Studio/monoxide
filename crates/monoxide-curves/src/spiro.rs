@@ -15,14 +15,13 @@ use crate::point::Point2D;
 pub struct SpiroCurve {
     pub points: Vec<SpiroCp>,
 
-    /// The overridden tangents at each point. This overrides both the in and
-    /// out tangents at the point. (It makes no sense overriding only one, since
-    /// that would make an angled corner with at least one edge with the wrong
-    /// stroke width, which is almost always undesirable.)
+    /// Normals to the cut lines through authored knots. At a corner
+    /// both incident spans are cut on the same line.
     pub tangents: BTreeMap<usize, Point2D>,
 
     /// The factor by which the width of the stroke is multiplied.
-    /// If not provided, interpolates between surrounding points.
+    /// Unmarked knots interpolate by arc length. Width and alignment
+    /// vary independently and smoothly between knots.
     ///
     /// If no points to interpolate, the value is the same as 1.0.
     pub width_factors: BTreeMap<usize, f64>,
