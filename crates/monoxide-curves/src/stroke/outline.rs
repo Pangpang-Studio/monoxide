@@ -1,307 +1,246 @@
-//! Stroking spiro curves into cubic outlines.
-//!
-//! The spiro curve is first converted into cubic beziers. Each side of the
-//! stroke is then the offset of these beziers (see [`super::offset`]), with an
-//! offset profile interpolated from the per-knot stroke attributes, and the
-//! offset segments joined at corners (see [`super::join`]).
+//! Assemble the fitted edges of consecutive spans into filled contours.
+
+use std::ops::Range;
 
 use itertools::Itertools;
-use kurbo::{BezPath, ParamCurve, ParamCurveArclen, PathEl, PathSeg, Vec2};
-use monoxide_spiro::SpiroCpTy;
+use kurbo::{BezPath, ParamCurve, PathSeg, Point, Vec2};
 
 use super::{
+    cap::{Cap, cut_edge},
     ensure_single_piece,
-    join::{Corner, is_corner},
-    offset::{Hermite, OffsetProfile, SegExt},
-    widths::solve_stroke_attrs,
+    offset::ACCURACY,
+    sweep,
+    widths::{Profile, Section},
 };
 use crate::{
-    CubicBezier, SpiroCurve, convert,
+    CubicBezier, CubicSegment, SpiroCurve, convert,
+    cube::unit_tangent,
     debug::{CurveDebugger, DebugPointKind},
     error::{Error, Result},
+    spiro::default_alignment,
 };
 
 impl SpiroCurve {
-    /// Strokes a spiro curve, returning the outline as closed cubic contours.
-    ///
-    /// A closed input gives two contours, one for each side of the stroke,
-    /// where the right side is reversed so that the area in between has a
-    /// non-zero winding number. An open input gives a single contour with butt
-    /// caps.
-    ///
-    /// The outline might overlap itself at tight bends and inner corners, so it
-    /// should be filled with the non-zero rule.
+    /// Stroke a single Spiro contour. Width and alignment interpolate
+    /// independently by distance along the solved centerline.
     pub fn stroke_to_cubic(
         &self,
         width: f64,
         dbg: &mut impl CurveDebugger,
     ) -> Result<Vec<CubicBezier>> {
-        // This ensures that the `curve` has >= 2 points.
+        Ok(self.stroke_with_centerline(width, dbg)?.1)
+    }
+
+    /// Also return the solved centerline for the playground's construction
+    /// view.
+    pub fn stroke_with_centerline(
+        &self,
+        width: f64,
+        dbg: &mut impl CurveDebugger,
+    ) -> Result<(CubicBezier, Vec<CubicBezier>)> {
         ensure_single_piece(&self.points)?;
-        let is_closed = self.points[0].ty != SpiroCpTy::Open;
-
-        let (curves, indices) = convert::spiro_to_cube_with_indices(&self.points)?;
-        let [cubic] = &curves[..] else {
-            return Err(Error::internal(
-                "`spiro_to_cube_with_indices()` should return a single contour for one spiro piece",
-            ));
+        let (curves, markers) = convert::spiro_to_cube_with_indices(&self.points)?;
+        let Ok([cubic]) = <[_; 1]>::try_from(curves) else {
+            return Err(Error::SpiroBroken);
         };
-        if indices.iter().any(|idx| idx.curve_index != 0) {
-            return Err(Error::internal(
-                "spiro knot markers unexpectedly referenced multiple cubic contours",
-            ));
+        // Markers identify the first segment leaving each knot. The final
+        // bound closes the last span, or stands for the unmarked open end.
+        let mut bounds = markers.into_iter().map(|m| m.segment_index).collect_vec();
+        bounds.push(cubic.segment_count());
+        if bounds.len() != self.len() + usize::from(cubic.closed) {
+            return Err(Error::internal("expected one cubic index per Spiro knot"));
         }
-
-        // Each knot's index is the index of the segment starting at that knot.
-        let mut bounds = indices.into_iter().map(|x| x.segment_index).collect_vec();
-        if !is_closed {
-            // Open curves don't have the last knot logged.
-            bounds.push(cubic.segment_count());
-        }
-        let knot_count = self.points.len();
-        let span_count = knot_count - usize::from(!is_closed);
-        // The segments of the last span end at the end of the curve.
-        let mut span_bounds = bounds.clone();
-        if is_closed {
-            span_bounds.push(cubic.segment_count());
-        }
-        if bounds.len() != knot_count || span_bounds.len() != span_count + 1 {
-            return Err(Error::internal(
-                "spiro knot indices do not match the control points",
-            ));
-        }
-
-        let attrs = solve_stroke_attrs(self, is_closed, cubic, &bounds)?;
-
-        let accuracy = 1e-4;
-        let segs = cubic.segment_iter().map(PathSeg::from).collect_vec();
-        let seg_lens = segs.iter().map(|s| s.arclen(accuracy)).collect_vec();
-        debug_assert!(
-            seg_lens.iter().all(|&l| l > 0.),
-            "segment lengths must be strictly positive",
-        );
-        let span_lens = span_bounds
-            .iter()
-            .tuple_windows()
-            .map(|(&w0, &w1)| seg_lens[w0..w1].iter().sum())
-            .collect_vec();
-
-        // The offsets at each knot, as `(normal, shift)` for the left and the
-        // right side respectively.
-        let mut left_knots = Vec::with_capacity(knot_count);
-        let mut right_knots = Vec::with_capacity(knot_count);
-        for (idx, cp) in self.points.iter().enumerate() {
-            let shear = knot_shear(self, &segs, &bounds, idx, is_closed);
-            let w = width * attrs.width_factors[idx];
-            let aln = attrs.alignments[idx];
-
-            let left = w * aln;
-            left_knots.push((left, left * shear));
-            let right = w * (1. - aln);
-            right_knots.push((-right, -right * shear));
-
-            let (t_in, t_out) = knot_tangents(&segs, bounds[idx], is_closed);
-            let t = t_in.or(t_out).unwrap_or((1., 0.).into());
-            let at = (cp.x, cp.y).into();
-            dbg.point(DebugPointKind::Curve, at, format_args!("spiro({idx})"));
-            for (d, e) in [left_knots[idx], right_knots[idx]] {
-                dbg.line(at, at + d * t.turn_90() + e * t, format_args!(""));
-            }
-        }
-
-        let build_side =
-            |knots: &[_]| build_side(&segs, &span_bounds, &span_lens, &seg_lens, knots, is_closed);
-
-        let mut left = build_side(&left_knots);
-        let right = build_side(&right_knots).reverse_subpaths();
-
-        if is_closed {
-            return Ok([&left, &right].map(CubicBezier::from_kurbo).to_vec());
-        }
-
-        // Connect the end of `left` to the start of `right` with a butt cap,
-        // and close the result.
-        for el in right.into_elements() {
-            match el {
-                PathEl::MoveTo(p) => left.line_to(p),
-                el => left.push(el),
-            }
-        }
-        left.close_path();
-        Ok(vec![CubicBezier::from_kurbo(&left)])
-    }
-}
-
-/// The shear of the offset at a knot caused by a tangent override.
-///
-/// This value is defined as `tan(θ)` where `θ` is the angle between the tangent
-/// and the normal, i.e. the offset is moved along the tangent by this ratio of
-/// its normal distance, so that the stroke keeps its width perpendicular to the
-/// actual curve while its edge leaves the knot along the overridden normal.
-fn knot_shear(
-    curve: &SpiroCurve,
-    segs: &[PathSeg],
-    bounds: &[usize],
-    knot: usize,
-    is_closed: bool,
-) -> f64 {
-    let Some(over) = curve.tangents.get(&knot) else {
-        return 0.;
-    };
-    let tan = match knot_tangents(segs, bounds[knot], is_closed) {
-        (Some(i), Some(o)) if is_corner(i, o) => return 0.,
-        (None, None) => return 0.,
-        (Some(t), _) | (_, Some(t)) => t,
-    };
-
-    let over = over.to_vec2();
-    if over.hypot2() == 0. {
-        return 0.;
-    }
-
-    // Shears larger than this (as tan(θ)) are clamped, so that tangent
-    // overrides almost perpendicular to the curve do not explode.
-    let max_shear = 50.;
-    (over.cross(tan) / over.dot(tan)).clamp(-max_shear, max_shear)
-}
-
-/// The unit tangents entering and leaving a knot, if any.
-fn knot_tangents(
-    segs: &[PathSeg],
-    start_idx: usize,
-    is_closed: bool,
-) -> (Option<Vec2>, Option<Vec2>) {
-    (
-        match start_idx {
-            1.. => Some(segs[start_idx - 1].tangents().1),
-            0 if is_closed => segs.last().map(|s| s.tangents().1),
-            0 => None,
-        },
-        (start_idx < segs.len()).then(|| segs[start_idx].tangents().0),
-    )
-}
-
-/// Builds one side of the stroke.
-///
-/// `knots` has the `(normal, shift)` offset at each knot.
-fn build_side(
-    segs: &[PathSeg],
-    span_bounds: &[usize],
-    span_lens: &[f64],
-    seg_lens: &[f64],
-    knots: &[(f64, f64)],
-    is_closed: bool,
-) -> BezPath {
-    if segs.is_empty() {
-        return BezPath::new();
-    }
-
-    let (normals, shifts): (Vec<_>, Vec<_>) = knots.iter().copied().unzip();
-    let slopes_normal = knot_slopes(&normals, span_lens, is_closed);
-    let slopes_shift = knot_slopes(&shifts, span_lens, is_closed);
-
-    let mut profiles = vec![OffsetProfile::const_(0.); segs.len()];
-    for (span, (&lo, &hi)) in span_bounds.iter().tuple_windows().enumerate() {
-        let next = (span + 1) % knots.len();
-        let len = span_lens[span];
-        let hermite = |values: &[_], slopes: &[_]| Hermite {
-            p0: values[span],
-            m0: slopes[span] * len,
-            p1: values[next],
-            m1: slopes[next] * len,
-        };
-        let normal = hermite(&normals, &slopes_normal);
-        let shift = hermite(&shifts, &slopes_shift);
-
-        let mut done = 0.;
-        for seg in lo..hi {
-            debug_assert!(
-                len > 0.,
-                "illegal span {span} with length {len}; expected positive value",
+        let segments = cubic.segment_iter().map(PathSeg::from).collect_vec();
+        let profile = Profile::spiro(self, width, &segments, &bounds, cubic.closed);
+        for (i, cp) in self.points.iter().enumerate() {
+            dbg.point(
+                DebugPointKind::Curve,
+                cp.proj(Point::new),
+                format_args!("spiro({i})"),
             );
-            let (u0, u1) = (done / len, (done + seg_lens[seg]) / len);
-            done += seg_lens[seg];
-            profiles[seg] = OffsetProfile {
-                normal: normal.restrict(u0, u1.max(u0)),
-                shift: shift.restrict(u0, u1.max(u0)),
-            };
         }
+        let knots = self.points.iter().enumerate().map(|(i, cp)| Knot {
+            point: cp.proj(Point::new),
+            heading: self.tangents.get(&i).map(|h| h.to_vec2()),
+        });
+        // Only a closed path has a final range that wraps to the first knot.
+        let spans = bounds
+            .array_windows()
+            .zip(knots.circular_tuple_windows())
+            .filter_map(|(&[a, b], (start, end))| Span::new(&segments, a..b, start, end))
+            .collect();
+        let contours = outline(spans, &profile, cubic.closed, dbg);
+        Ok((cubic, contours))
     }
-
-    let mut path = BezPath::new();
-
-    path.move_to(profiles[0].applied_seg_start(&segs[0]));
-    for (curr, seg_curr) in segs.iter().enumerate() {
-        profiles[curr].draw(segs[curr], &mut path);
-        let next = match (curr + 1) % segs.len() {
-            0 if is_closed => 0,
-            0 => break,
-            next => next,
-        };
-
-        let tip_in = profiles[curr].applied_seg_end(seg_curr);
-        let seg_next = &segs[next];
-        let tip_out = profiles[next].applied_seg_start(seg_next);
-
-        if is_corner(seg_curr.tangents().1, seg_next.tangents().0) {
-            Corner {
-                tip_in,
-                tip_out,
-                tan_in: seg_curr.tangents().1,
-                tan_out: seg_next.tangents().0,
-                pivot: seg_curr.end(),
-                distance: profiles[curr].normal.p1,
-            }
-            .draw(&mut path);
-            continue;
-        }
-
-        path.line_to(tip_out);
-    }
-
-    if is_closed {
-        path.close_path();
-    }
-    path
 }
 
-/// The slope (per unit of arclength) of a monotone cubic interpolant through
-/// the knot values, at each knot. Extrema get a flat slope, so that the
-/// interpolation does not overshoot or wobble.
-fn knot_slopes(values: &[f64], span_lens: &[f64], is_closed: bool) -> Vec<f64> {
-    let n = values.len();
-    let secant = |span| (values[(span + 1) % n] - values[span]) / span_lens[span];
+impl CubicBezier {
+    /// Stroke a cubic path with centered alignment and butt caps.
+    pub fn stroke_to_cubic(&self, width: f64, dbg: &mut impl CurveDebugger) -> Vec<CubicBezier> {
+        // Kurbo's segment iterator includes an implicit closing line.
+        let segments = self.to_kurbo().segments().collect_vec();
+        let knot = |point| Knot {
+            point,
+            heading: None,
+        };
+        let spans = segments
+            .iter()
+            .enumerate()
+            .filter_map(|(i, seg)| {
+                Span::new(&segments, i..i + 1, knot(seg.start()), knot(seg.end()))
+            })
+            .collect_vec();
+        let profile = Profile::Uniform(Section {
+            width,
+            alignment: default_alignment(),
+        });
+        outline(spans, &profile, self.closed, dbg)
+    }
+}
 
-    (0..n)
-        .map(|i| {
-            let prev = match i {
-                1.. => Some(i - 1),
-                0 if is_closed => Some(n - 1),
-                0 => None,
-            };
-            let next = (i < span_lens.len()).then_some(i);
-            let (prev, next) = match (prev, next) {
-                (Some(prev), Some(next)) => (prev, next),
-                (Some(s), None) | (None, Some(s)) => return secant(s),
-                (None, None) => return 0.,
-            };
+#[derive(Clone, Copy)]
+struct Knot {
+    point: Point,
+    heading: Option<Vec2>,
+}
 
-            let (d0, d1) = (secant(prev), secant(next));
-            if d0 * d1 <= 0. {
-                return 0.;
-            }
+struct Span<'a> {
+    segments: &'a [PathSeg],
+    first: usize,
+    start: Knot,
+    end: Knot,
+    incoming: Vec2,
+    outgoing: Vec2,
+}
 
-            let (h0, h1) = (span_lens[prev], span_lens[next]);
-            let (w0, w1) = (h1 * 2. + h0, h1 + h0 * 2.);
-            (w0 + w1) / (w0 / d0 + w1 / d1)
+impl<'a> Span<'a> {
+    fn new(path: &'a [PathSeg], range: Range<usize>, start: Knot, end: Knot) -> Option<Self> {
+        let first = range.start;
+        let segments = &path[range];
+        // Skip empty spans and take the directions of the first and last
+        // nonconstant segments when a knot has repeated handles.
+        let incoming = segments.iter().find_map(|&s| unit_tangent(s, 0.))?;
+        let outgoing = segments.iter().rev().find_map(|&s| unit_tangent(s, 1.))?;
+        Some(Self {
+            segments,
+            first,
+            start,
+            end,
+            incoming,
+            outgoing,
         })
-        .collect()
+    }
+
+    fn fit(&self, profile: &Profile) -> [CubicBezier; 2] {
+        let section = profile.at(self.first);
+        let mut edges = [0., 1.].map(|side| CubicBezier {
+            start: self.segments[0].start()
+                + self.incoming.turn_90() * (section.width * (section.alignment - side)),
+            segments: vec![],
+            closed: false,
+        });
+        for (i, &seg) in self.segments.iter().enumerate() {
+            if seg.start() != seg.end() || unit_tangent(seg, 0.).is_some() {
+                profile.draw(self.first + i, seg, &mut edges);
+            }
+        }
+        // A cut can remove several fitted pieces, so apply it to the entire span.
+        if self.start.heading.is_some() || self.end.heading.is_some() {
+            let start = Cap::new(self.start.point, self.incoming, self.start.heading);
+            let end = Cap::new(self.end.point, -self.outgoing, self.end.heading);
+            for edge in &mut edges {
+                cut_edge(edge, start, end);
+            }
+        }
+        edges
+    }
+}
+
+fn set_join_headings(spans: &mut [Span], closed: bool) {
+    // Set each unmarked join once. For a turn through θ the miter scales
+    // by 1/cos(θ/2). Beyond four times the offset leave a bevel instead.
+    const MITER_LIMIT: f64 = 4.;
+    let start = if closed { 0 } else { 1 };
+    for i in start..spans.len() {
+        let prev = if i == 0 { spans.len() - 1 } else { i - 1 };
+        let a = spans[prev].outgoing;
+        let b = spans[i].incoming;
+        let dot = a.dot(b);
+        if 1. + dot >= 2. / MITER_LIMIT.powi(2) && dot < 1. - 1e-8 {
+            let bisector = (a + b).normalize();
+            spans[prev].end.heading.get_or_insert(bisector);
+            spans[i].start.heading.get_or_insert(bisector);
+        }
+    }
+}
+
+fn outline(
+    mut spans: Vec<Span>,
+    profile: &Profile,
+    closed: bool,
+    dbg: &mut impl CurveDebugger,
+) -> Vec<CubicBezier> {
+    set_join_headings(&mut spans, closed);
+    let single = !closed && spans.len() == 1;
+    let mut folded_ink = BezPath::new();
+    let mut sides: Option<[CubicBezier; 2]> = None;
+    for span in spans {
+        let edges = span.fit(profile);
+        for edge in &edges {
+            dbg.line(span.start.point, edge.start, format_args!(""));
+        }
+
+        // Different spans can cross even if each is simple (as in 8).
+        let curved = span.segments.iter().any(|s| !matches!(s, PathSeg::Line(_)));
+        let simple = (single || curved) && sweep::simple_span(&edges);
+        if single && simple {
+            return close_sides(edges, false);
+        }
+        if curved && !simple {
+            sweep::collect_folded_ink(&edges, &mut folded_ink);
+        }
+
+        let Some(paths) = &mut sides else {
+            sides = Some(edges);
+            continue;
+        };
+        for (path, edge) in paths.iter_mut().zip(edges) {
+            // Distinct endpoints at a bevel form the two ends of its flat face.
+            if path.end().distance(edge.start) > ACCURACY * 0.01 {
+                path.segments.push(CubicSegment::Line(edge.start));
+            }
+            path.segments.extend(edge.segments);
+        }
+    }
+    let Some(sides) = sides else { return vec![] };
+    sweep::filled_contours(close_sides(sides, closed), &folded_ink)
+}
+
+// The two sides run in travel order. Reverse the right side so the loops
+// wind oppositely, or join them through the caps for an open stroke.
+fn close_sides([mut left, right]: [CubicBezier; 2], closed: bool) -> Vec<CubicBezier> {
+    let right = right.reversed();
+    let mut outlines = if closed {
+        vec![left, right]
+    } else {
+        left.segments.push(CubicSegment::Line(right.start));
+        left.segments.extend(right.segments);
+        vec![left]
+    };
+    for outline in &mut outlines {
+        outline.closed = true;
+        // TrueType omits the final on-curve point of a closed contour.
+        if outline.end() != outline.start {
+            outline.segments.push(CubicSegment::Line(outline.start));
+        }
+    }
+    outlines
 }
 
 #[cfg(test)]
 mod tests {
-    use kurbo::ParamCurveNearest;
-    use monoxide_spiro::SpiroCp;
+    use kurbo::{ParamCurveArclen, ParamCurveDeriv, ParamCurveNearest, Shape};
+    use monoxide_spiro::{SpiroCp, SpiroCpTy, SpiroCpTy::*};
 
     use super::*;
     use crate::point::Point2D;
@@ -436,20 +375,239 @@ mod tests {
         assert!((bb.y0 + 0.1).abs() < 1e-9, "{bb:?}");
     }
 
+    fn assert_on_outline(outlines: &[CubicBezier], expected: Point) {
+        let distance = outlines
+            .iter()
+            .flat_map(|c| c.segment_iter().map(PathSeg::from))
+            .map(|s| s.nearest(expected, 1e-9).distance_sq.sqrt())
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            distance < 2e-5,
+            "{expected:?} is {distance} from the outline"
+        );
+    }
+
+    // Check the interior of each cubic, where re-solving a Spiro through
+    // displaced knots used to lose both the width and the alignment.
     #[test]
-    fn tangent_override_shears_the_stroke() {
-        let plain = s_curve().stroke_to_cubic(0.1, &mut ()).unwrap();
-        let mut curve = s_curve();
-        // The curve is leaving the start at some direction; override it to
-        // the x axis.
-        curve.tangents.insert(0, Point2D::new(1.0, 0.0));
-        let sheared = curve.stroke_to_cubic(0.1, &mut ()).unwrap();
-        assert_ne!(plain[0].start, sheared[0].start);
-        // The start moves along the tangent only, so the width perpendicular to
-        // the curve is retained.
-        let tan = centerline(&curve)[0].tangents().0;
-        let moved = sheared[0].start - plain[0].start;
-        assert!(moved.hypot() > 1e-3);
-        assert!(moved.cross(tan).abs() < 1e-9, "{moved:?}");
+    fn curved_stroke_tracks_two_independent_profiles() {
+        let mut curve = SpiroCurve::from(vec![
+            Open.at((0., 0.)),
+            G4.at((0.3, 0.4)),
+            G4.at((0.8, 0.15)),
+            EndOpen.at((1.2, 0.6)),
+        ]);
+        curve.width_factors.extend([(0, 0.5), (3, 1.5)]);
+        curve.alignment.extend([(0, -0.25), (3, 1.25)]);
+        let outline = curve.stroke_to_cubic(0.04, &mut ()).unwrap();
+        let segments = centerline(&curve);
+        let length: f64 = segments.iter().map(|s| s.arclen(1e-10)).sum();
+        let mut travelled = 0.;
+        for seg in segments {
+            for t in [0.17, 0.49, 0.83] {
+                let u = (travelled + seg.subsegment(0.0..t).arclen(1e-10)) / length;
+                let width = 0.04 * (0.5 + u);
+                let alignment = -0.25 + 1.5 * u;
+                let normal = seg
+                    .to_cubic()
+                    .deriv()
+                    .eval(t)
+                    .to_vec2()
+                    .normalize()
+                    .turn_90();
+                for side in [alignment, alignment - 1.] {
+                    assert_on_outline(&outline, seg.eval(t) + normal * (width * side));
+                }
+            }
+            travelled += seg.arclen(1e-10);
+        }
+    }
+
+    #[test]
+    fn diagonal_caps_keep_the_requested_heading_and_normal_width() {
+        let mut curve = SpiroCurve::from(vec![
+            SpiroCpTy::Open.at((0., 0.)),
+            SpiroCpTy::EndOpen.at((3., 4.)),
+        ]);
+        curve
+            .tangents
+            .extend([(0, (0., 1.).into()), (1, (0., -1.).into())]);
+        curve.alignment.insert(0, 0.25);
+        let outline = curve.stroke_to_cubic(0.8, &mut ()).unwrap();
+        assert_eq!(outline[0].segment_count(), 4);
+        for (x, y) in [(0., 0.), (3., 4.)] {
+            for dx in [-0.25, 0.75] {
+                assert_on_outline(&outline, Point::new(x + dx, y));
+            }
+        }
+        assert!((outline[0].to_kurbo().area() + 4.).abs() < 1e-6);
+    }
+
+    // A tilted cap used to move an entire span's edge tangentially. Its inner
+    // endpoint must be on the original offset, and its cut line must pass
+    // through the authored knot.
+    #[test]
+    fn oblique_cap_intersects_the_curved_edge() {
+        let mut curve = SpiroCurve::from(vec![
+            Open.at((0., 0.)),
+            G4.at((0.4, 0.4)),
+            EndOpen.at((0.8, 0.)),
+        ]);
+        let center = crate::convert::spiro_to_cube(&curve.points)
+            .unwrap()
+            .remove(0);
+        let tan = center.tangent_at(0, 0.).unwrap();
+        let normal = center.normal_at(0, 0.).unwrap();
+        // Choose a point on the inner offset and aim the cut through it.
+        let right = |t| center.point_at(0, t) - center.normal_at(0, t).unwrap() * 0.05;
+        let hit = right(0.25);
+        let heading = (hit - center.start).turn_90().normalize();
+        curve.tangents.insert(0, heading.to_point());
+        let outline = curve.stroke_to_cubic(0.1, &mut ()).unwrap();
+        assert_on_outline(&outline, hit);
+        assert_on_outline(&outline, right(0.75));
+        let extension = 0.05 * heading.dot(normal) / heading.dot(tan);
+        assert_on_outline(&outline, center.start + normal * 0.05 - tan * extension);
+        let cap = outline[0].segment_iter().any(|s| {
+            s.rest.is_line()
+                && (s.start - center.start).dot(heading).abs() < 1e-8
+                && (s.rest.last_point() - center.start).dot(heading).abs() < 1e-8
+                && s.start.distance(s.rest.last_point()) > 0.09
+        });
+        assert!(cap);
+    }
+
+    #[test]
+    fn short_stroke_can_be_cut_on_the_opposite_extension() {
+        let mut curve = SpiroCurve::from(vec![Open.at((0., 0.)), EndOpen.at((0.1, 0.))]);
+        let heading = kurbo::Vec2::new(1., 1.).normalize().to_point();
+        curve.tangents.extend([(0, heading), (1, heading)]);
+        let outline = curve.stroke_to_cubic(0.5, &mut ()).unwrap();
+        assert_eq!(outline.len(), 1);
+        assert!((outline[0].to_kurbo().area() + 0.05).abs() < 1e-8);
+        for p in [(-0.25, 0.25), (-0.15, 0.25), (0.25, -0.25), (0.35, -0.25)] {
+            assert_on_outline(&outline, p.into());
+        }
+    }
+
+    #[test]
+    fn heading_at_a_corner_cuts_both_spans_on_the_same_line() {
+        let mut curve = SpiroCurve::from(vec![
+            Open.at((0., 0.)),
+            Corner.at((0.5, 1.)),
+            EndOpen.at((1., 0.)),
+        ]);
+        curve.tangents.insert(1, (0., 1.).into());
+        curve.alignment.insert(1, 0.25);
+        let outline = curve.stroke_to_cubic(0.1, &mut ()).unwrap();
+        assert_eq!(outline.len(), 1);
+        assert!((outline[0].to_kurbo().bounding_box().y1 - 1.).abs() < 2e-6);
+        assert_on_outline(&outline, (0.5, 1.).into());
+    }
+
+    #[test]
+    fn a_miter_keeps_the_varying_offset_on_its_incident_line() {
+        let mut curve = SpiroCurve::from(vec![
+            Open.at((0., 0.)),
+            Corner.at((1., 0.)),
+            EndOpen.at((1., 1.)),
+        ]);
+        curve.alignment.extend([(0, 0.1), (1, 0.9)]);
+        let outline = curve.stroke_to_cubic(0.2, &mut ()).unwrap();
+        for x in [0.25, 0.5, 0.75] {
+            let left = 0.2 * (0.1 + 0.8 * x);
+            assert_on_outline(&outline, (x, left).into());
+            assert_on_outline(&outline, (x, left - 0.2).into());
+        }
+    }
+
+    #[test]
+    fn right_angle_keeps_fractional_miter_and_zero_width_tip() {
+        let mut curve = SpiroCurve::from(vec![
+            Open.at((0., 0.)),
+            Corner.at((1., 0.)),
+            EndOpen.at((1., 1.)),
+        ]);
+        curve.alignment.insert(0, 0.25);
+        curve.width_factors.extend([(1, 1.), (2, 0.)]);
+        let outline = curve.stroke_to_cubic(0.4, &mut ()).unwrap();
+        for p in [(0.9, 0.1), (1.3, -0.3), (1., 1.)] {
+            assert_on_outline(&outline, p.into());
+        }
+    }
+
+    #[test]
+    fn self_crossing_stroke_fills_the_intersection_once() {
+        let curve = SpiroCurve::from(vec![
+            Open.at((-1., -1.)),
+            Corner.at((1., 1.)),
+            Corner.at((-1., 1.)),
+            EndOpen.at((1., -1.)),
+        ]);
+        let outline = curve.stroke_to_cubic(0.1, &mut ()).unwrap();
+        let winding: i32 = outline
+            .iter()
+            .map(|o| o.to_kurbo().winding(Point::ORIGIN))
+            .sum();
+        assert_eq!(winding, -1);
+    }
+
+    #[test]
+    fn cubic_input_handles_repeated_handles_and_an_implicit_closing_edge() {
+        use crate::CubicSegment::{Curve, Line};
+        let origin = Point::ORIGIN;
+        let mut curve = CubicBezier {
+            start: origin,
+            segments: vec![
+                Line(origin),
+                Curve(origin, (0.8, 1.).into(), (1., 1.).into()),
+                Line((1., 0.).into()),
+            ],
+            closed: true,
+        };
+        let outline = curve.stroke_to_cubic(0.04, &mut ());
+        assert_eq!(outline.len(), 2);
+        assert_on_outline(&outline, (0.5, -0.02).into());
+        assert!(
+            outline
+                .iter()
+                .all(|c| c.closed && c.iter().all(|(_, p)| p.is_finite()))
+        );
+        curve.segments.clear();
+        assert!(curve.stroke_to_cubic(0.04, &mut ()).is_empty());
+    }
+
+    #[test]
+    fn a_wide_circular_stroke_fills_its_counter() {
+        let path = kurbo::Circle::new(Point::ORIGIN, 0.1).to_path(1e-6);
+        let circle = CubicBezier::from_kurbo(&path);
+        for curve in [&circle, &circle.reversed()] {
+            for (width, contours, center_winding) in [(0.1, 2, 0), (0.3, 1, -1)] {
+                let outline = curve.stroke_to_cubic(width, &mut ());
+                let winding = |p| outline.iter().map(|c| c.to_kurbo().winding(p)).sum::<i32>();
+                assert_eq!(winding(Point::ORIGIN), center_winding);
+                assert_eq!(outline.len(), contours);
+                assert_eq!(winding((0.1, 0.).into()), -1);
+                assert_eq!(winding((0.3, 0.).into()), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_stroke_beyond_the_center_of_a_bend_keeps_its_hole() {
+        let mut curve = SpiroCurve::from(vec![
+            G4.at((0.1, 0.)),
+            G4.at((0., 0.1)),
+            G4.at((-0.1, 0.)),
+            G4.at((0., -0.1)),
+        ]);
+        // Both edges pass the center. Their distances from it are 0.1 and 0.2.
+        curve.alignment.insert(0, 3.);
+        let outline = curve.stroke_to_cubic(0.1, &mut ()).unwrap();
+        let winding = |p| outline.iter().map(|c| c.to_kurbo().winding(p)).sum::<i32>();
+        assert_eq!(outline.len(), 2);
+        assert_eq!(winding(Point::ORIGIN), 0);
+        assert_eq!(winding((0.15, 0.).into()), -1);
+        assert_eq!(winding((0.25, 0.).into()), 0);
     }
 }
