@@ -16,41 +16,46 @@ pub fn s(cx: &InputContext) -> Glyph {
 
     let rx = mid - sbl - stw / 2.;
     let ry = mih + ovs - stw / 2.;
-    let left = mid - rx;
+    // The hook leaves the top bowl slightly left of center.
+    let upper_mid = mid - 0.02 * rx;
+    let upper_rx = 0.92 * rx;
+    let left = upper_mid - upper_rx;
+    let tip = upper_mid + upper_rx;
     let right = mid + rx;
     let top = mih + ry;
     let bottom = mih - ry;
-    let shoulder = mih + 0.5 * ry;
-    let hip = mih - 0.5 * ry;
-    let tip = right - 0.08 * rx;
+    let shoulder = mih + 0.535 * ry;
+    let hip = mih - 0.485 * ry;
+    let lower_dy = 0.55 * (hip - bottom);
 
-    let spine = BezierBuilder::open((tip, top - 0.55 * ry)).insts([
-        bline!(tip, top - 0.27 * ry),
+    let spine = BezierBuilder::open((tip, mih + 0.455 * ry)).insts([
+        bline!(tip, mih + 0.70 * ry),
         curve!(
-            (tip - 0.24 * rx, top - 0.10 * ry),
-            (mid + 0.32 * rx, top),
-            (mid, top)
+            (tip - 0.22 * rx, top - 0.14 * ry),
+            (upper_mid + 0.35 * rx, top),
+            (upper_mid, top)
         ),
         curve!(
-            (mid - 0.56 * rx, top),
-            (left, top - 0.20 * ry),
+            (upper_mid - 0.55 * upper_rx, top),
+            (left, shoulder + 0.55 * (top - shoulder)),
             (left, shoulder)
         ),
         curve!(
-            (left, shoulder - 0.68 * ry),
-            (right, hip + 0.68 * ry),
+            (left, shoulder - 0.66 * ry),
+            (right, hip + 0.675 * ry),
             (right, hip)
         ),
         curve!(
-            (right, bottom + 0.19 * ry),
-            (mid + 0.57 * rx, bottom),
+            (right, hip - lower_dy),
+            (mid + 0.55 * rx, bottom),
             (mid, bottom)
         ),
         curve!(
-            (mid - 0.58 * rx, bottom),
-            (left, bottom + 0.17 * ry),
-            (left, hip)
+            (mid - 0.55 * rx, bottom),
+            (mid - rx, hip - lower_dy),
+            (mid - rx, hip)
         ),
+        bline!(mid - rx, mih - 0.47 * ry),
     ]);
 
     Glyph::builder().outline(spine.stroked(stw)).build()
@@ -75,23 +80,50 @@ pub fn s_cap(cx: &InputContext) -> Glyph {
 pub(super) fn round_s(mid: f64, y: f64, rx: f64, ry: f64, stw: f64) -> Arc<OutlineExpr> {
     let rx = rx - stw / 2.;
     let ry = ry - stw / 2.;
-    let left = mid - rx;
+    // A 90% centerline radius gives the upper bowl about 92% of the
+    // lower bowl's outside width at the regular stroke weight.
+    let upper_rx = 0.90 * rx;
+    let left = mid - upper_rx;
+    let tip = mid + upper_rx;
     let right = mid + rx;
     let top = y + ry;
     let bottom = y - ry;
-    let shoulder = y + 0.54 * ry;
-    let hip = y - 0.54 * ry;
+    let shoulder = y + 0.58 * ry;
+    let hip = y - 0.50 * ry;
 
-    // Cubic handles for a quarter ellipse, meeting the spine vertically.
-    let dx = 0.5523 * rx;
-    let dy = 0.5523 * (top - shoulder);
-    BezierBuilder::open((right, shoulder))
+    let upper_dx = 0.57 * upper_rx;
+    let upper_dy = 0.57 * (top - shoulder);
+    let lower_dx = 0.57 * rx;
+    let lower_dy = 0.57 * (hip - bottom);
+    BezierBuilder::open((tip, y + 0.46 * ry))
         .insts([
-            curve!((right, shoulder + dy), (mid + dx, top), (mid, top)),
-            curve!((mid - dx, top), (left, shoulder + dy), (left, shoulder)),
-            curve!((left, y), (right, y), (right, hip)),
-            curve!((right, hip - dy), (mid + dx, bottom), (mid, bottom)),
-            curve!((mid - dx, bottom), (left, hip - dy), (left, hip)),
+            bline!(tip, shoulder),
+            curve!(
+                (tip, shoulder + upper_dy),
+                (mid + upper_dx, top),
+                (mid, top)
+            ),
+            curve!(
+                (mid - upper_dx, top),
+                (left, shoulder + upper_dy),
+                (left, shoulder)
+            ),
+            curve!(
+                (left, shoulder - 0.62 * ry),
+                (right, hip + 0.65 * ry),
+                (right, hip)
+            ),
+            curve!(
+                (right, hip - lower_dy),
+                (mid + lower_dx, bottom),
+                (mid, bottom)
+            ),
+            curve!(
+                (mid - lower_dx, bottom),
+                (mid - rx, hip - lower_dy),
+                (mid - rx, hip)
+            ),
+            bline!(mid - rx, y - 0.43 * ry),
         ])
         .stroked(stw)
 }
