@@ -2,7 +2,7 @@
   <svg
     ref="svg"
     class="w-full border-2 border-black bg-white"
-    :view-box="viewbox"
+    :viewBox="viewbox"
     :height="height"
   >
     <SvgGuidelines
