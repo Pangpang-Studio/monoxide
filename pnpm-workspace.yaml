@@ -2,3 +2,14 @@ packages:
   - 'tools/playground'
 allowBuilds:
   esbuild: true
+minimumReleaseAgeExclude:
+  - '@vue/compiler-core@3.5.49'
+  - '@vue/compiler-dom@3.5.49'
+  - '@vue/compiler-sfc@3.5.49'
+  - '@vue/compiler-ssr@3.5.49'
+  - '@vue/reactivity@3.5.49'
+  - '@vue/runtime-core@3.5.49'
+  - '@vue/runtime-dom@3.5.49'
+  - '@vue/server-renderer@3.5.49'
+  - '@vue/shared@3.5.49'
+  - vue@3.5.49
