@@ -4,7 +4,7 @@ import { computed, ref, watchEffect } from 'vue'
 import NavBar from '../components/NavBar.vue'
 import { useAppState } from '../lib/state'
 
-const textSize = ref(72)
+const textSize = ref<'' | number>(72)
 const showMonoxide = ref(true)
 const text = ref('')
 const state = useAppState()
@@ -47,7 +47,6 @@ watchEffect(() => {
     <div class="flex flex-row items-baseline gap-6">
       <textarea
         v-model="text"
-        type="text"
         placeholder="Type something..."
         rows="2"
         class="grow border-b-2 border-black"
