@@ -12,24 +12,8 @@ pub fn eval_outline<E: EvalTracer>(
     out: &mut Vec<CubicBezier>,
     dbg: &mut E,
 ) -> EvalResult<E, E::Id> {
-    let evaled = eval_outline_internal(expr, dbg)?;
-    let id = match evaled.kind {
-        EvalValueKind::Beziers(beziers) => {
-            out.extend(beziers);
-            evaled.id
-        }
-        EvalValueKind::Spiros(spiros) => {
-            let output_size_before = out.len();
-            let id = dbg.spiro_to_bezier(evaled.id);
-            for spiro in spiros {
-                let bez = spiro_to_cube(&spiro.points).map_err(|e| EvalError::CurveError(id, e))?;
-                out.extend(bez);
-            }
-            dbg.intermediate_output(id, &out[output_size_before..]);
-            id
-        }
-    };
-
+    let (id, curves) = eval_outline_internal(expr, dbg)?.force_bezier(dbg)?;
+    out.extend(curves);
     Ok(id)
 }
 
@@ -75,6 +59,9 @@ impl<Id: Copy> EvalValue<Id> {
                         spiro_to_cube(&spiro.points).map_err(|e| EvalError::CurveError(id, e))?;
                     beziers.extend(bez);
                 }
+                if E::needs_evaluate_intermediate() {
+                    dbg.intermediate_output(self.id, &beziers);
+                }
                 dbg.intermediate_output(id, &beziers);
                 (id, beziers)
             }
@@ -84,11 +71,6 @@ impl<Id: Copy> EvalValue<Id> {
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum EvalError<Id> {
-    #[error(
-        "bezier stroking unimplemented at {0}: try putting `.transformed()` before `.stroked()`"
-    )]
-    StrokingABezier(Id),
-
     #[error("boolean operation error at {0}: {1}")]
     Boolean(Id, #[source] linesweeper::Error),
 
@@ -104,33 +86,16 @@ fn eval_outline_internal<E: EvalTracer>(expr: &OutlineExpr, dbg: &mut E) -> Eval
         }
         OutlineExpr::Spiro(spiro) => {
             let id = dbg.constructed_spiro(&spiro.points);
-            // convert to beziers if needed
-            eval_to_bez(id, spiro, dbg)?;
             Ok(EvalValue::spiro(spiro.clone(), id))
         }
         OutlineExpr::Bool(op, lhs, rhs) => {
-            let mut eval_half = |outline| {
-                let evaled = eval_outline_internal(outline, dbg)?;
-                let bez = match evaled.kind {
-                    EvalValueKind::Beziers(bez) => bez,
-                    EvalValueKind::Spiros(spiro) => spiro
-                        .into_iter()
-                        .map(|s| eval_to_bez(evaled.id, &s, dbg))
-                        .flatten_ok()
-                        .try_collect()?,
-                };
-                Ok((evaled.id, bez))
-            };
-            eval_bool(*op, eval_half(lhs)?, eval_half(rhs)?, dbg)
+            let lhs = eval_outline_internal(lhs, dbg)?.force_bezier(dbg)?;
+            let rhs = eval_outline_internal(rhs, dbg)?.force_bezier(dbg)?;
+            eval_bool(*op, lhs, rhs, dbg)
         }
-        OutlineExpr::Stroked(outline_expr, width) => {
-            let evaled = eval_outline_internal(outline_expr, dbg)?;
-            match evaled.kind {
-                EvalValueKind::Beziers(_) => Err(EvalError::StrokingABezier(evaled.id)),
-                EvalValueKind::Spiros(eval_spiros) => {
-                    eval_stroked(evaled.id, &eval_spiros, *width, dbg)
-                }
-            }
+        OutlineExpr::Stroked(expr, width) => {
+            let evaled = eval_outline_internal(expr, dbg)?;
+            eval_stroked(evaled, *width, dbg)
         }
         OutlineExpr::Transformed(expr, xform) => {
             let evaled = eval_outline_internal(expr, dbg)?;
@@ -154,18 +119,6 @@ fn eval_outline_internal<E: EvalTracer>(expr: &OutlineExpr, dbg: &mut E) -> Eval
     }
 }
 
-fn eval_to_bez<E: EvalTracer>(
-    id: E::Id,
-    spiro: &SpiroCurve,
-    dbg: &mut E,
-) -> EvalResult<E, Vec<CubicBezier>> {
-    let bez = spiro_to_cube(&spiro.points).map_err(|e| EvalError::CurveError(id, e))?;
-    if E::needs_evaluate_intermediate() {
-        dbg.intermediate_output(id, &bez);
-    }
-    Ok(bez)
-}
-
 fn eval_bool<E: EvalTracer>(
     op: BinaryOp,
     (lhs_id, lhs): (E::Id, Vec<CubicBezier>),
@@ -187,39 +140,39 @@ fn eval_bool<E: EvalTracer>(
     })
 }
 
-fn eval_stroked<E: EvalTracer>(
-    evaled_id: E::Id,
-    eval_spiros: &[SpiroCurve],
-    width: f64,
-    dbg: &mut E,
-) -> EvalResult<E> {
-    // For each of the spiro curves, stroke them. This may result in
-    // more than one contour per original spiro.
+fn eval_stroked<E: EvalTracer>(evaled: EvalValue<E::Id>, width: f64, dbg: &mut E) -> EvalResult<E> {
     let id = dbg.preallocate_next();
-
-    let mut out_beziers: Vec<CubicBezier> = vec![];
-    for spiro in eval_spiros {
-        let contours = spiro
-            .stroke_to_cubic(width, &mut dbg.curve_debugger(id))
-            .map_err(|e| EvalError::CurveError(id, e))?;
-        out_beziers.extend(contours);
+    let mut out = Vec::new();
+    let mut centers = Vec::new();
+    match evaled.kind {
+        EvalValueKind::Spiros(curves) => {
+            for curve in curves {
+                let (center, contours) = curve
+                    .stroke_with_centerline(width, &mut dbg.curve_debugger(id))
+                    .map_err(|e| EvalError::CurveError(id, e))?;
+                if E::needs_evaluate_intermediate() {
+                    centers.push(center);
+                }
+                out.extend(contours);
+            }
+            if E::needs_evaluate_intermediate() {
+                dbg.intermediate_output(evaled.id, &centers);
+            }
+        }
+        EvalValueKind::Beziers(curves) => {
+            for curve in &curves {
+                out.extend(curve.stroke_to_cubic(width, &mut dbg.curve_debugger(id)));
+            }
+            centers = curves;
+        }
     }
-
-    let id = dbg.stroked(evaled_id, width, &out_beziers);
-
+    let id = dbg.stroked(evaled.id, width, &out);
     if E::needs_evaluate_intermediate() {
-        // Show both the original spiro and the stroked outline
-        let bezs: Vec<_> = eval_spiros
-            .iter()
-            .map(|spiro| spiro_to_cube(&spiro.points).map_err(|e| EvalError::CurveError(id, e)))
-            .flatten_ok()
-            .chain(out_beziers.iter().cloned().map(Ok))
-            .try_collect()?;
-        dbg.intermediate_output(id, &bezs);
+        centers.extend_from_slice(&out);
+        dbg.intermediate_output(id, &centers);
     }
-
     Ok(EvalValue {
-        kind: EvalValueKind::Beziers(out_beziers),
-        id, // Use the ID from dbg.stroked
+        kind: EvalValueKind::Beziers(out),
+        id,
     })
 }

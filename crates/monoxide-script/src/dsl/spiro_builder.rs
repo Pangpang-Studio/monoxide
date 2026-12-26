@@ -102,6 +102,8 @@ macro_rules! curl {
 }
 
 impl SpiroInst {
+    /// Cut the stroke perpendicular to this heading through the knot.
+    /// At a corner the same cut applies to both spans.
     pub fn heading(mut self, pt: impl Into<Point2D>) -> Self {
         self.opts.heading = Some(pt.into());
         self

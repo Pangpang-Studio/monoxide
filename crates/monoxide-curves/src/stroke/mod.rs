@@ -1,8 +1,10 @@
 //! Outlining curves.
 
+mod cap;
 mod join;
 mod offset;
 mod outline;
+mod sweep;
 mod widths;
 
 use monoxide_spiro::{SpiroCp, SpiroCpTy};
