@@ -39,6 +39,15 @@ pub enum SpiroCpTy {
     Left,
     /// Also known as "curl".
     Right,
+    /// A knot with a fixed tangent, behaving like a [`Self::Left`] and a
+    /// [`Self::Right`] at the same point.
+    ///
+    /// This must be immediately followed by a [`Self::Handle`] that gives the
+    /// tangent direction. A pair of those makes a single knot.
+    Anchor,
+    /// The tangent direction of the preceding [`Self::Anchor`].
+    /// It must not coincide with the anchor.
+    Handle,
     Open,
     EndOpen,
 }
@@ -51,6 +60,8 @@ impl From<SpiroCpTy> for sirop::CpTy {
             SpiroCpTy::G2 => Self::G2,
             SpiroCpTy::Left => Self::Flat,
             SpiroCpTy::Right => Self::Curl,
+            SpiroCpTy::Anchor => Self::Anchor,
+            SpiroCpTy::Handle => Self::Handle,
             SpiroCpTy::Open => Self::Open,
             SpiroCpTy::EndOpen => Self::EndOpen,
         }

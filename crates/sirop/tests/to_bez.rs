@@ -134,3 +134,153 @@ fn bezier_closed_flat_start_from_stroke_regression() -> sirop::Result<()> {
 
     Ok(())
 }
+
+// The expected outputs of the `anchor_*` tests below are generated from the
+// reference libspiro implementation.
+
+#[test]
+fn bezier_anchor_open() -> sirop::Result<()> {
+    let path = [
+        spiro_cp!({  0,   0, '{'}),
+        spiro_cp!({100, 100, 'c'}),
+        spiro_cp!({200, 200, 'a'}),
+        spiro_cp!({300, 200, 'h'}),
+        spiro_cp!({300, 150, 'c'}),
+        spiro_cp!({200, 100, 'a'}),
+        spiro_cp!({100, 100, 'h'}),
+        spiro_cp!({150,  50, 'c'}),
+        spiro_cp!({100,   0, 'a'}),
+        spiro_cp!({  0,-100, 'h'}),
+        spiro_cp!({ 50,-100, 'c'}),
+        spiro_cp!({ 20,-150, '}'}),
+    ];
+
+    let ctx = &mut TestBezCtx::default();
+    sirop::bezier(path, ctx, false, None)?;
+    assert_data_eq!(
+        &ctx.buf,
+        snapbox::file!["snapshots/to_bez__bezier_anchor_open.snap"]
+    );
+    Ok(())
+}
+
+#[test]
+fn bezier_anchor_open_start() -> sirop::Result<()> {
+    let path = [
+        spiro_cp!({100,   0, '{'}),
+        spiro_cp!({100, -50, 'h'}),
+        spiro_cp!({  0,-190, 'a'}),
+        spiro_cp!({-50,-195, 'h'}),
+        spiro_cp!({-90,   0, 'a'}),
+        spiro_cp!({-95,  50, 'h'}),
+        spiro_cp!({  0, 200, 'o'}),
+        spiro_cp!({ 50, 210, '}'}),
+    ];
+
+    let ctx = &mut TestBezCtx::default();
+    sirop::bezier(path, ctx, false, None)?;
+    assert_data_eq!(
+        &ctx.buf,
+        snapbox::file!["snapshots/to_bez__bezier_anchor_open_start.snap"]
+    );
+    Ok(())
+}
+
+#[test]
+fn bezier_anchor_open_end() -> sirop::Result<()> {
+    let path = [
+        spiro_cp!({  0,   0, '{'}),
+        spiro_cp!({100, 100, 'c'}),
+        spiro_cp!({200, 200, 'a'}),
+        spiro_cp!({300, 200, 'h'}),
+        spiro_cp!({150,  50, 'o'}),
+        spiro_cp!({100,-100, 'a'}),
+        spiro_cp!({ 50,-150, '}'}),
+    ];
+
+    let ctx = &mut TestBezCtx::default();
+    sirop::bezier(path, ctx, false, None)?;
+    assert_data_eq!(
+        &ctx.buf,
+        snapbox::file!["snapshots/to_bez__bezier_anchor_open_end.snap"]
+    );
+    Ok(())
+}
+
+#[test]
+fn bezier_anchor_closed() -> sirop::Result<()> {
+    let path = [
+        spiro_cp!({  0, 200, 'o'}),
+        spiro_cp!({ 50, 210, 'o'}),
+        spiro_cp!({100,   0, 'a'}),
+        spiro_cp!({100, -50, 'h'}),
+        spiro_cp!({  0,-190, 'a'}),
+        spiro_cp!({-50,-195, 'h'}),
+        spiro_cp!({-90,   0, 'a'}),
+        spiro_cp!({-95,  50, 'h'}),
+    ];
+
+    let ctx = &mut TestBezCtx::default();
+    sirop::bezier(path, ctx, true, None)?;
+    assert_data_eq!(
+        &ctx.buf,
+        snapbox::file!["snapshots/to_bez__bezier_anchor_closed.snap"]
+    );
+    Ok(())
+}
+
+#[test]
+fn bezier_anchor_closed_start() -> sirop::Result<()> {
+    let path = [
+        spiro_cp!({100,   0, 'a'}),
+        spiro_cp!({100, -50, 'h'}),
+        spiro_cp!({  0,-190, 'a'}),
+        spiro_cp!({-50,-195, 'h'}),
+        spiro_cp!({-90,   0, 'a'}),
+        spiro_cp!({-95,  50, 'h'}),
+        spiro_cp!({  0, 200, 'o'}),
+        spiro_cp!({ 50, 210, 'o'}),
+    ];
+
+    let ctx = &mut TestBezCtx::default();
+    sirop::bezier(path, ctx, true, None)?;
+    assert_data_eq!(
+        &ctx.buf,
+        snapbox::file!["snapshots/to_bez__bezier_anchor_closed_start.snap"]
+    );
+    Ok(())
+}
+
+#[test]
+fn bezier_unpaired_anchor() {
+    let ctx = &mut TestBezCtx::default();
+    let bad = [
+        // Missing handle.
+        [
+            spiro_cp!({0, 0, '{'}),
+            spiro_cp!({1, 1, 'a'}),
+            spiro_cp!({2, 0, 'o'}),
+            spiro_cp!({3, 3, '}'}),
+        ],
+        // Handle on top of its anchor.
+        [
+            spiro_cp!({0, 0, 'o'}),
+            spiro_cp!({1, 1, 'a'}),
+            spiro_cp!({1, 1, 'h'}),
+            spiro_cp!({3, 3, 'o'}),
+        ],
+        // Handle without anchor.
+        [
+            spiro_cp!({0, 0, 'o'}),
+            spiro_cp!({1, 1, 'o'}),
+            spiro_cp!({2, 2, 'h'}),
+            spiro_cp!({3, 3, 'o'}),
+        ],
+    ];
+    for path in bad {
+        assert!(matches!(
+            sirop::bezier(path, ctx, true, None),
+            Err(sirop::Error::UnpairedAnchor(_))
+        ));
+    }
+}

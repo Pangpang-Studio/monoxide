@@ -4,6 +4,7 @@ pub use monoxide_curves::{
 };
 
 pub use crate::{
+    anchor,
     ast::{Glyph, GlyphBuilder, OutlineExpr},
     corner, curl,
     dsl::{
